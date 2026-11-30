@@ -468,12 +468,27 @@
 
   /*
    * Alternates: options listed for the GC that are NOT in the base bid.
-   *   kind "line": added scope priced like a normal line (catalog item, qty, $/unit, units/day or days) -> ADD
-   *   kind "swap": value engineering on a base line: change its $/unit, units/day, days or qty;
-   *                the difference from the base line is the ADD or DEDUCT
+   *   kind "line": added scope: one or more items priced like normal lines (catalog item, qty, $/unit,
+   *                units/day or days) -> ADD
+   *   kind "swap": value engineering on one or more base lines (e.g. Class C -> Class A on some of them):
+   *                set a new $/unit or change it by +/- $, and/or change units/day; with ONE line also qty or days.
+   *                The total difference from those base lines is the ADD or DEDUCT.
    *   kind "lump": a typed amount, ADD or DEDUCT
    * Numbered #1, #2 ... in list order ("ADD ALTERNATE #1", "DEDUCT ALTERNATE #2").
    */
+
+  /** Added-scope items (older files kept one item's fields on the alternate itself). */
+  function altItems(a) {
+    if (Array.isArray(a.items)) return a.items;
+    if (a.catalogSubject === undefined) return [];
+    return [{ catalogSubject: a.catalogSubject, qty: a.qty, height: a.height, materialRate: a.materialRate, unitsPerDay: a.unitsPerDay, laborDays: a.laborDays }];
+  }
+  /** Base lines a swap applies to (older files had one lineKey). */
+  function altLineKeys(a) {
+    if (Array.isArray(a.lineKeys)) return a.lineKeys;
+    return a.lineKey ? [a.lineKey] : [];
+  }
+
   function priceAlternates(quote, priced) {
     var rates = quote.rates || {};
     var catalog = (rates.catalog || []).map(normalizeCatalogItem);
@@ -484,69 +499,92 @@
     var lineByKey = {};
     priced.lines.forEach(function (l) { lineByKey[l.key] = l; });
     function n(v) { return v === undefined || v === null || String(v).trim() === '' ? null : U.parseNumber(v); }
+    function commonUnit(list) {
+      var u = list.length ? list[0].unit : null;
+      return list.every(function (x) { return x.unit === u; }) ? u : null;
+    }
+    function uniq(list) { var seen = {}; return list.filter(function (x) { if (!x || seen[x]) return false; seen[x] = true; return true; }); }
 
     return (quote.alternates || []).map(function (a, i) {
-      var r = { id: a.id, number: i + 1, kind: a.kind, title: String(a.title || '').trim(), missing: [], material: 0, labor: 0 };
+      var r = { id: a.id, number: i + 1, kind: a.kind, title: String(a.title || '').trim(), missing: [], material: 0, labor: 0, signed: 0 };
       if (a.kind === 'lump') {
         var amt = n(a.amount);
         if (amt === null) r.missing.push('amount');
         r.signed = U.roundMoney((a.direction === 'deduct' ? -1 : 1) * Math.abs(amt || 0));
         r.description = '';
       } else if (a.kind === 'line') {
-        var item = findCatalogItem(catalog, a.catalogSubject);
-        if (!item) {
-          r.missing.push('catalog item');
-          r.signed = 0;
-        } else {
-          var qty = n(a.qty);
-          var mr = n(a.materialRate);
-          var upd = n(a.unitsPerDay);
-          var days = n(a.laborDays);
-          if (!manualRates) { if (mr === null) mr = item.materialRate; if (upd === null) upd = item.unitsPerDay; }
-          if (qty === null) r.missing.push('quantity');
-          if (mr === null) r.missing.push('material $/' + item.unit);
-          if (upd === null && days === null) r.missing.push(item.unit + '/day');
-          r.unit = item.unit;
-          r.qty = qty || 0;
-          r.height = item.unit === 'sf' ? U.parseFeet(a.height) : null;
-          r.linealFt = item.unit === 'sf' ? (r.height ? Math.ceil(r.qty / r.height - 1e-9) : null) : (item.unit === 'lf' ? r.qty : null);
-          r.description = item.description || item.subject;
-          r.materialRate = mr; r.unitsPerDay = upd;
-          r.laborDays = days !== null ? days : (upd > 0 ? U.roundDays(r.qty / upd, labor.dayRounding) : 0);
-          r.laborDaysEntered = days !== null;
-          r.material = U.roundMoney(r.qty * (mr || 0));
-          r.labor = U.roundMoney(r.laborDays * dr);
-          r.signed = U.roundMoney(r.material + r.labor);
+        var items = altItems(a);
+        var multi = items.length > 1;
+        if (!items.length) r.missing.push('an item');
+        r.items = items.map(function (it, j) {
+          var pre = multi ? 'item ' + (j + 1) + ': ' : '';
+          var cat = findCatalogItem(catalog, it.catalogSubject);
+          if (!cat) { r.missing.push(pre + 'catalog item'); return { unit: null, qty: 0, material: 0, labor: 0, laborDays: 0, description: '' }; }
+          var qty = n(it.qty), mr = n(it.materialRate), upd = n(it.unitsPerDay), days = n(it.laborDays);
+          if (!manualRates) { if (mr === null) mr = cat.materialRate; if (upd === null) upd = cat.unitsPerDay; }
+          if (qty === null) r.missing.push(pre + 'quantity');
+          if (mr === null) r.missing.push(pre + 'material $/' + cat.unit);
+          if (upd === null && days === null) r.missing.push(pre + cat.unit + '/day');
+          var x = { catalogSubject: cat.subject, description: cat.description || cat.subject, unit: cat.unit, qty: qty || 0, materialRate: mr, unitsPerDay: upd };
+          x.height = cat.unit === 'sf' ? U.parseFeet(it.height) : null;
+          x.linealFt = cat.unit === 'sf' ? (x.height ? Math.ceil(x.qty / x.height - 1e-9) : null) : (cat.unit === 'lf' ? x.qty : null);
+          x.laborDays = days !== null ? days : (upd > 0 ? U.roundDays(x.qty / upd, labor.dayRounding) : 0);
+          x.laborDaysEntered = days !== null;
+          x.material = U.roundMoney(x.qty * (mr || 0));
+          x.labor = U.roundMoney(x.laborDays * dr);
+          return x;
+        });
+        r.items.forEach(function (x) { r.material += x.material; r.labor += x.labor; });
+        r.material = U.roundMoney(r.material); r.labor = U.roundMoney(r.labor);
+        r.signed = U.roundMoney(r.material + r.labor);
+        r.unit = commonUnit(r.items.filter(function (x) { return x.unit; }));
+        r.qty = r.unit ? r.items.reduce(function (t, x) { return t + x.qty; }, 0) : null;
+        r.description = uniq(r.items.map(function (x) { return x.description; })).join('; ');
+        if (r.items.length === 1) {   // single item: same fields as before
+          ['height', 'linealFt', 'materialRate', 'unitsPerDay', 'laborDays', 'laborDaysEntered'].forEach(function (f) { r[f] = r.items[0][f]; });
         }
       } else {   // swap
-        var base = lineByKey[a.lineKey];
-        if (!base || base.excluded) {
+        var keys = altLineKeys(a);
+        var lines = keys.map(function (k) { return lineByKey[k]; }).filter(function (l) { return l && !l.excluded; });
+        r.staleLines = keys.length - lines.length;   // picked lines no longer on the quote
+        r.baseLines = lines;
+        r.baseLine = lines[0] || null;
+        r.changes = [];
+        if (!lines.length) {
           r.missing.push('base line');
-          r.signed = 0;
           r.description = '';
         } else {
-          r.baseLine = base;
-          r.unit = base.unit;
-          r.description = base.description;
-          var q2 = n(a.qty); var m2 = n(a.materialRate); var u2 = n(a.unitsPerDay); var d2 = n(a.laborDays);
-          r.qty = q2 !== null ? q2 : base.qty;
-          r.materialRate = m2 !== null ? m2 : base.materialRate;
-          r.unitsPerDay = u2 !== null ? u2 : base.unitsPerDay;
-          if (d2 !== null) r.laborDays = d2;
-          else if (u2 === null && q2 === null) r.laborDays = base.laborDays;   // labor unchanged
-          else r.laborDays = r.unitsPerDay > 0 ? U.roundDays(r.qty / r.unitsPerDay, labor.dayRounding) : 0;
-          r.laborDaysEntered = d2 !== null;
-          if (r.materialRate === null) r.missing.push('material $');
-          var altMaterial = U.roundMoney(r.qty * (r.materialRate || 0));
-          var altLabor = U.roundMoney(r.laborDays * dr);
-          r.material = U.roundMoney(altMaterial - base.material);   // differences from the base line
-          r.labor = U.roundMoney(altLabor - base.labor);
+          var single = lines.length === 1;
+          var q2 = single ? n(a.qty) : null, d2 = single ? n(a.laborDays) : null;
+          var m2 = n(a.materialRate), md = n(a.materialDelta), u2 = n(a.unitsPerDay);
+          r.parts = lines.map(function (b) {
+            var qty = q2 !== null ? q2 : b.qty;
+            var rate = m2 !== null ? m2 : (md !== null && b.materialRate !== null ? U.roundMoney(b.materialRate + md) : b.materialRate);
+            var upd = u2 !== null ? u2 : b.unitsPerDay;
+            var days = d2 !== null ? d2
+              : (u2 === null && q2 === null ? b.laborDays : (upd > 0 ? U.roundDays(qty / upd, labor.dayRounding) : 0));
+            if (rate === null) r.missing.push('material $ (' + (b.scopeLabel || b.catalogSubject) + ')');
+            var p = { line: b, qty: qty, materialRate: rate, unitsPerDay: upd, laborDays: days };
+            p.material = U.roundMoney(U.roundMoney(qty * (rate || 0)) - b.material);   // differences from the base line
+            p.labor = U.roundMoney(U.roundMoney(days * dr) - b.labor);
+            return p;
+          });
+          r.parts.forEach(function (p) { r.material += p.material; r.labor += p.labor; });
+          r.material = U.roundMoney(r.material); r.labor = U.roundMoney(r.labor);
           r.signed = U.roundMoney(r.material + r.labor);
-          r.changes = [];
-          if (q2 !== null) r.changes.push('qty ' + U.formatNumber(base.qty, 2) + ' → ' + U.formatNumber(r.qty, 2));
-          if (m2 !== null) r.changes.push('material ' + U.formatMoney(base.materialRate) + ' → ' + U.formatMoney(r.materialRate) + '/' + base.unit);
-          if (u2 !== null) r.changes.push(base.unit + '/day ' + U.formatNumber(base.unitsPerDay, 2) + ' → ' + U.formatNumber(r.unitsPerDay, 2));
-          if (d2 !== null) r.changes.push('labor days ' + U.formatNumber(base.laborDays, 3) + ' → ' + U.formatNumber(d2, 3));
+          r.unit = commonUnit(lines);
+          r.qty = r.unit ? r.parts.reduce(function (t, p) { return t + p.qty; }, 0) : null;
+          r.description = uniq(lines.map(function (b) { return b.description; })).join('; ');
+          var u = r.unit || 'unit';
+          if (single && q2 !== null) r.changes.push('qty ' + U.formatNumber(lines[0].qty, 2) + ' → ' + U.formatNumber(q2, 2));
+          if (m2 !== null) r.changes.push('material ' + (single && lines[0].materialRate !== null ? U.formatMoney(lines[0].materialRate) + ' → ' : '→ ') + U.formatMoney(m2) + '/' + u);
+          else if (md !== null) r.changes.push('material ' + (md < 0 ? '−' : '+') + U.formatMoney(Math.abs(md)) + '/' + u);
+          if (u2 !== null) r.changes.push(u + '/day → ' + U.formatNumber(u2, 2));
+          if (single && d2 !== null) r.changes.push('labor days ' + U.formatNumber(lines[0].laborDays, 3) + ' → ' + U.formatNumber(d2, 3));
+          if (single) {   // same fields as before
+            r.materialRate = r.parts[0].materialRate; r.unitsPerDay = r.parts[0].unitsPerDay; r.laborDays = r.parts[0].laborDays;
+            r.laborDaysEntered = d2 !== null;
+          }
         }
       }
       if (taxPct && r.material) {
@@ -562,6 +600,8 @@
 
   global.Pricing = {
     priceAlternates: priceAlternates,
+    altItems: altItems,
+    altLineKeys: altLineKeys,
     NOUNS: NOUNS,
     IGNORE: IGNORE,
     price: price,

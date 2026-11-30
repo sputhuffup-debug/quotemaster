@@ -673,6 +673,81 @@
       q.alternates[0] = { id: 'a', kind: 'swap', lineKey: key, materialRate: '3.50' };
       eq(Pricing.price(q, fixture().rows).alternates[0].direction, 'add', 'more expensive swap -> ADD');
     });
+    function rosevilleQuote() {
+      var s = RqbStorage.normalizeSettings(null);
+      s.catalog.push(Pricing.normalizeCatalogItem({ subject: 'FRP-A', description: 'FRP-CLASS A VALTO VARIETEX', unit: 'sf' }));
+      s.catalog.push(Pricing.normalizeCatalogItem({ subject: 'TRIM', description: 'PVC TRIM', unit: 'lf' }));
+      var q = Quote.newQuote(s);
+      q.project.address = '3051 Woodcreek Oaks Blvd, Roseville CA, 95747';
+      ["FRP-10'", "FRP-10' CMU", 'FRP-SOFFIT'].forEach(function (k) { q.rates.subjectMap[k] = 'FRP-A'; });
+      q.rates.labor.dailyAdder = 0;
+      var rows = Parse.parseCsvText(['Subject,Page Index,Measurement,Install Height,Waste Sq FT.',
+        "FRP-10',2,126,10',1260", "FRP-10' CMU,2,246.5,10',2465", "FRP-SOFFIT,5,64,2',128"].join('\n')).rows;
+      var L = Pricing.price(q, rows).lines;
+      [220, 200, 80].forEach(function (pd, i) { q.lineOverrides[L[i].key] = { materialRate: '13.65', unitsPerDay: String(pd) }; });
+      return { s: s, q: q, rows: rows, L: L };
+    }
+    test('VE swap on several lines (Class C -> Class A on part of the work)', function () {
+      var t = rosevilleQuote(), q = t.q, L = t.L;
+      q.alternates = [{ id: 'a', kind: 'swap', title: 'CLASS A IN LIEU OF CLASS C AT AREAS AND SOFFITS', lineKeys: [L[0].key, L[2].key], materialDelta: '+0.65' }];
+      var pr = Pricing.price(q, t.rows), a = pr.alternates[0];
+      eq(a.baseLines.length, 2, 'two lines picked');
+      eq(a.qty, 1388, 'applies to 1,260 + 128 sf');
+      eq(a.material, 902.2, '+$0.65 × 1,388 sf');
+      eq(a.labor, 0, 'labor unchanged');
+      eq(a.direction + ' ' + a.amount, 'add 902.2', 'ADD $902.20');
+      eq(pr.totals.total, Pricing.price(Object.assign({}, q, { alternates: [] }), t.rows).totals.total, 'base bid unchanged');
+      q.alternates[0] = { id: 'a', kind: 'swap', lineKeys: [L[0].key, L[2].key], materialRate: '14.50' };
+      eq(Pricing.price(q, t.rows).alternates[0].material, Units.roundMoney(1388 * 0.85), 'new $14.50 on both lines');
+      q.alternates[0] = { id: 'a', kind: 'swap', lineKeys: [L[0].key, L[2].key], materialRate: '14.50', materialDelta: '5' };
+      eq(Pricing.price(q, t.rows).alternates[0].material, Units.roundMoney(1388 * 0.85), 'new $ wins over the change-by amount');
+      q.alternates[0] = { id: 'a', kind: 'swap', lineKeys: [L[0].key, L[1].key], unitsPerDay: '180' };
+      var ab = Pricing.price(q, t.rows).alternates[0];
+      eq(ab.labor, Units.roundMoney(1260 / 180 * 1120 - 6414.55) + Units.roundMoney(2465 / 180 * 1120 - 13804), 'slower install on two lines: labor difference per line, summed');
+      q.alternates[0] = { id: 'a', kind: 'swap', lineKeys: [L[0].key, L[2].key], qty: '10', laborDays: '1', materialDelta: '1' };
+      eq(Pricing.price(q, t.rows).alternates[0].material, 1388, 'qty / days ignored when several lines are picked');
+      var doc = Quote.render(q, Pricing.price(q, t.rows), t.s, 'proposal').replace(/&nbsp;/g, ' ');
+      ok(/Applies to: \(1\) ROOM @ 10&#39; AFF; \(1\) SOFFIT @ 2&#39;/.test(doc), 'proposal lists both lines');
+      q.lineOverrides[L[2].key].excluded = true;
+      var st = Pricing.price(q, t.rows).alternates[0];
+      eq(st.baseLines.length + ' ' + st.staleLines, '1 1', 'a picked line that is left off the quote is dropped and noted');
+      q.alternates[0] = { id: 'a', kind: 'swap', lineKeys: [] };
+      eq(Pricing.price(q, t.rows).alternates[0].missing.join(), 'base line', 'no lines picked -> incomplete');
+    });
+    test('added scope with several items', function () {
+      var t = rosevilleQuote(), q = t.q;
+      q.alternates = [{ id: 'b', kind: 'line', title: 'ADD FRP + TRIM AT JANITOR', items: [
+        { catalogSubject: 'FRP-A', qty: '400', height: "8'", materialRate: '13.65', unitsPerDay: '220' },
+        { catalogSubject: 'TRIM', qty: '120', materialRate: '1.10', unitsPerDay: '300' }] }];
+      var a = Pricing.price(q, t.rows).alternates[0];
+      eq(a.items.length, 2, 'two items');
+      eq(a.material, Units.roundMoney(400 * 13.65 + 120 * 1.10), 'material summed');
+      eq(a.labor, Units.roundMoney(400 / 220 * 1120) + Units.roundMoney(120 / 300 * 1120), 'labor summed');
+      eq(a.unit, null, 'mixed units -> no single qty');
+      eq(a.direction, 'add', 'ADD');
+      var doc = Quote.render(q, Pricing.price(q, t.rows), t.s, 'proposal');
+      ok(/FRP-CLASS A VALTO VARIETEX &mdash; 400 sq ft<br>PVC TRIM &mdash; 120 lf/.test(doc), 'proposal lists each item with its qty');
+      q.alternates[0].items[1].qty = '';
+      eq(Pricing.price(q, t.rows).alternates[0].missing.join(), 'item 2: quantity', 'missing field named by item');
+      var S = Quote.buildSummary(q);
+      eq(S.alternates[0].items.length, 2, 'summary lists the items');
+    });
+    test('older alternates convert when a quote is opened', function () {
+      var s = freshSettings();
+      var q = newQ(s);
+      var key = Pricing.price(q, fixture().rows).lines[0].key;
+      q.source = { rows: fixture().rows };
+      q.alternates = [
+        { id: 'x', kind: 'line', title: 'T', catalogSubject: "FRP-8'", qty: '400', height: "8'" },
+        { id: 'y', kind: 'swap', title: 'V', lineKey: key, materialRate: '2.00' }];
+      var before = Pricing.price(q, fixture().rows).alternates.map(function (a) { return a.signed; }).join(',');
+      var q2 = Quote.fromFile(JSON.parse(JSON.stringify(Quote.toFile(q))), s);
+      eq(q2.alternates[0].items.length + ' ' + q2.alternates[0].qty, '1 undefined', 'added scope -> items[]');
+      eq(q2.alternates[1].lineKeys.join(), key, 'swap -> lineKeys[]');
+      eq(Pricing.price(q2, q2.source.rows).alternates.map(function (a) { return a.signed; }).join(','), before, 'same prices after converting');
+      var S = Quote.buildSummary(q2);
+      eq(S.alternates[1].appliesToLines.join() + '|' + S.alternates[1].appliesToLine, key + '|' + key, 'summary: appliesToLines (+ appliesToLine for v2 readers)');
+    });
     test('incomplete alternates are flagged', function () {
       var s = RqbStorage.normalizeSettings(null);   // manual rate entry
       var q = newQ(s);

@@ -98,7 +98,19 @@
     out.internal = Object.assign({ showCalc: false }, out.internal || {});
     out.excludedRows = out.excludedRows || {};
     out.manualLines = out.manualLines || [];
-    out.alternates = Array.isArray(out.alternates) ? out.alternates : [];
+    out.alternates = (Array.isArray(out.alternates) ? out.alternates : []).map(function (a) {
+      // Older files: one added item kept on the alternate itself, one lineKey on a swap.
+      if (a.kind === 'line' && !Array.isArray(a.items)) {
+        var items = global.Pricing.altItems(a);
+        ['catalogSubject', 'qty', 'height', 'materialRate', 'unitsPerDay', 'laborDays'].forEach(function (f) { delete a[f]; });
+        a.items = items;
+      }
+      if (a.kind === 'swap' && !Array.isArray(a.lineKeys)) {
+        a.lineKeys = global.Pricing.altLineKeys(a);
+        delete a.lineKey;
+      }
+      return a;
+    });
     out.addenda = Array.isArray(out.addenda) ? out.addenda : [];
     out.addendaNone = !!out.addendaNone;
     out.lineOverrides = out.lineOverrides || {};
@@ -261,7 +273,13 @@
           kind: a.kind,
           title: a.title,
           description: a.description || null,
-          appliesToLine: a.kind === 'swap' && a.baseLine ? a.baseLine.key : null,
+          appliesToLines: a.kind === 'swap' && a.baseLines ? a.baseLines.map(function (b) { return b.key; }) : [],
+          appliesToLine: a.kind === 'swap' && a.baseLine ? a.baseLine.key : null,   // first of appliesToLines (version 2 files)
+          items: a.kind === 'line' && a.items ? a.items.filter(function (x) { return x.unit; }).map(function (x) {
+            return { catalogItem: x.catalogSubject, description: x.description, unit: x.unit, qty: round2(x.qty), heightFt: x.height,
+              linealFt: x.linealFt, materialRate: x.materialRate, unitsPerDay: x.unitsPerDay, laborDays: round2(x.laborDays),
+              material: x.material, labor: x.labor };
+          }) : [],
           unit: a.unit || null,
           qty: a.qty === undefined ? null : round2(a.qty),
           material: a.material,
@@ -451,14 +469,41 @@
   }
   function altQty(a) {
     if (a.kind === 'lump' || a.qty === undefined || a.qty === null) return '';
-    if (a.kind === 'swap' && (!a.baseLine || a.qty === a.baseLine.qty)) return '';
     return U.formatNumber(a.qty, 2) + (a.unit && a.unit !== 'sf' ? ' ' + unitLabel(a.unit) : '');
   }
+  function qtyText(q, unit) { return U.formatNumber(q, 2) + ' ' + unitLabel(unit).toLowerCase(); }
+  /** Second line under the title: what the alternate covers. */
   function altDetail(a) {
-    if (a.kind === 'line') return esc(a.description);
-    if (a.kind === 'swap' && !a.baseLine) return '';
-    if (a.kind === 'swap') return 'Applies to: ' + scopeLabelHtml(a.baseLine.scopeLabel) + ' &mdash; ' + esc(a.baseLine.description);
+    if (a.kind === 'line') {
+      if (!a.items || a.items.length <= 1) return esc(a.description);
+      return a.items.filter(function (x) { return x.unit; }).map(function (x) {
+        return esc(x.description) + ' &mdash; ' + qtyText(x.qty, x.unit);
+      }).join('<br>');
+    }
+    if (a.kind === 'swap' && a.baseLines && a.baseLines.length) {
+      var labels = a.baseLines.map(function (b) { return scopeLabelHtml(b.scopeLabel || b.catalogSubject); });
+      return 'Applies to: ' + labels.join('; ') + (a.baseLines.length === 1 ? ' &mdash; ' + esc(a.baseLines[0].description) : '');
+    }
     return '';
+  }
+  /** Internal take-off: how each part was priced. */
+  function altCalc(a) {
+    var signed = function (v) { return (v < 0 ? '−' : '+') + U.formatMoney(Math.abs(v)); };
+    if (a.kind === 'swap' && a.parts) {
+      var head = a.changes && a.changes.length ? a.changes.map(esc).join(', ') : 'no changes entered';
+      if (a.parts.length < 2) return [head];
+      return [head, a.parts.map(function (p) {
+        return scopeLabelHtml(p.line.scopeLabel || p.line.catalogSubject) + ' (' + qtyText(p.qty, p.line.unit) + '): ' + signed(p.material + p.labor);
+      }).join('; ')];
+    }
+    if (a.kind === 'line' && a.items) {
+      return a.items.filter(function (x) { return x.unit && x.materialRate !== null && x.materialRate !== undefined; }).map(function (x) {
+        return (a.items.length > 1 ? esc(x.catalogSubject) + ': ' : '') + U.formatMoney(x.materialRate) + '/' + x.unit +
+          (x.laborDaysEntered ? ', ' + U.formatNumber(x.laborDays, 3) + ' days (entered)'
+            : (x.unitsPerDay ? ', ' + U.formatNumber(x.unitsPerDay, 2) + ' ' + x.unit + '/day = ' + U.formatNumber(x.laborDays, 3) + ' days' : ''));
+      });
+    }
+    return [];
   }
 
   /** "ALTERNATES (not included in base bid)" under the base bid total. internal = with M / L split and the changes. */
@@ -472,12 +517,8 @@
       var detail = altDetail(a);
       var calc = '';
       if (opts.internal) {
-        var bits = [];
-        if (a.kind === 'swap' && a.changes && a.changes.length) bits.push(a.changes.map(esc).join(', '));
-        if (a.kind === 'line' && a.materialRate !== null && a.materialRate !== undefined) {
-          bits.push(U.formatMoney(a.materialRate) + '/' + a.unit + (a.laborDaysEntered ? ', ' + U.formatNumber(a.laborDays, 3) + ' days (entered)'
-            : (a.unitsPerDay ? ', ' + U.formatNumber(a.unitsPerDay, 2) + ' ' + a.unit + '/day = ' + U.formatNumber(a.laborDays, 3) + ' days' : '')));
-        }
+        var bits = altCalc(a);
+        if (a.staleLines) bits.push('<strong class="doc-flag">' + a.staleLines + ' picked line' + (a.staleLines === 1 ? ' is' : 's are') + ' no longer on the quote</strong>');
         if (a.tax) bits.push('incl. sales tax ' + U.formatMoney(a.tax));
         if (a.missing.length) bits.push('<strong class="doc-flag">INCOMPLETE: enter ' + esc(a.missing.join(', ')) + '</strong>');
         if (bits.length) calc = '<div class="doc-code">' + bits.join(' &nbsp;|&nbsp; ') + '</div>';

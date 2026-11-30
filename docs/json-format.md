@@ -153,9 +153,11 @@ for line in s["lines"]:
 | `kind` | string | `"line"` (added scope), `"swap"` (value engineering on a base line) or `"lump"` (typed amount). |
 | `title` | string | Text printed on the proposal. |
 | `description` | string \| null | Material description (`line` / `swap`). |
-| `appliesToLine` | string \| null | For `swap`: the `key` of the base line it changes. |
-| `unit`, `qty` | string \| null, number \| null | Quantity of an added line, or the swapped line's quantity. |
-| `material`, `labor` | number | `line`: the added material / labor. `swap`: the **difference** from the base line (negative = saving). `lump`: `0`. |
+| `appliesToLines` | string[] | For `swap`: the `key`s of the base lines it changes (one or more). Empty for other kinds. |
+| `appliesToLine` | string \| null | First of `appliesToLines` (kept for readers of earlier version-2 files). |
+| `items` | array | For `line`: each added item `{ catalogItem, description, unit, qty, heightFt, linealFt, materialRate, unitsPerDay, laborDays, material, labor }`. Empty for other kinds. |
+| `unit`, `qty` | string \| null, number \| null | Total quantity of the added items, or of the swapped lines (`null` when the units differ). |
+| `material`, `labor` | number | `line`: the added material / labor (all items). `swap`: the **difference** from the base lines, summed (negative = saving). `lump`: `0`. |
 | `salesTax` | number | Tax on the material (difference), if a tax % is set. |
 | `amount` | number | Price shown on the proposal, always positive. |
 | `signedAmount` | number | `+amount` for ADD, `−amount` for DEDUCT. Base bid + accepted `signedAmount`s = new contract total. |
@@ -226,8 +228,10 @@ All optional. An absent key means automatic.
 | Field | Used by | Meaning |
 |---|---|---|
 | `id`, `kind`, `title` | all | `kind`: `"line"`, `"swap"` or `"lump"`. |
-| `catalogSubject`, `qty`, `height`, `materialRate`, `unitsPerDay`, `laborDays` | `line` | The added line. |
-| `lineKey`, `qty`, `materialRate`, `unitsPerDay`, `laborDays` | `swap` | Base line `key` and the values that change. Blank = same as the base line. |
+| `items[]` | `line` | The added items: `{ catalogSubject, qty, height, materialRate, unitsPerDay, laborDays }`. |
+| `lineKeys[]` | `swap` | `key`s of the base lines it applies to. |
+| `materialRate`, `materialDelta`, `unitsPerDay` | `swap` | New $/unit, **or** change $/unit by ± (`"+0.65"`), and/or new units/day, applied to each line. Blank = same as the base line. `materialRate` wins if both are set. |
+| `qty`, `laborDays` | `swap` | Only used when exactly one line is in `lineKeys`. |
 | `direction`, `amount` | `lump` | `"add"` / `"deduct"` and the dollar amount. |
 
 ### 4.4 `quote.rates` — rate snapshot
@@ -267,5 +271,5 @@ All optional. An absent key means automatic.
 | File | Version | Change |
 |---|---|---|
 | Quote | 1 | Original format (no `summary`). |
-| Quote | 2 | Adds the read-only `summary` block. |
+| Quote | 2 | Adds the read-only `summary` block. Later additions in the same version: alternates with several `items` / `lineKeys`, and `appliesToLines` / `items` in the summary. Older files (one item on the alternate, one `lineKey`) are converted when opened. |
 | Settings export | 1 | Envelope `{ kind, version, exportedAt, settings }`; the settings themselves carry their own `version`. |
