@@ -347,10 +347,12 @@ Output = `print.css` + `window.print()` → user picks "Save as PDF". No PDF lib
 - Browsers that had no company details saved get the letterhead automatically (settings `version: 3`). Details someone entered are kept.
 
 **Alternates** (Pricing tab → Alternates). These are options for the GC that are **not included in the base bid**:
-- **Added scope:** an extra line priced like the others: catalog item, qty, height, $/unit, units/day (or labor days). It is always an ADD.
+- **Added scope:** one or more items, each priced like a line (catalog item, qty, height, $/unit, units/day or labor days), with *+ Add item*. Always an ADD; the proposal lists each item with its quantity.
   - Example: 400 sf at $2.85 / 320 sf/day = ADD $3,120.00.
-- **VE swap:** pick a base line and change only what differs (qty, $/unit, units/day or labor days). The difference from the base line is the ADD or DEDUCT.
-  - Example: $2.85 → $2.00/sf on 2,200 sf = DEDUCT ($1,870.00).
+- **VE swap:** tick **one or more base lines**, then set a **new $/unit** or **change it by ±$** (and/or change units/day). The change applies to each ticked line, and the total difference is the ADD or DEDUCT.
+  - Qty and labor days can also be changed when exactly one line is ticked.
+  - Example, Class C → Class A on part of the work: tick two of three lines, +$0.65/sf on 1,351 + 1,576 sf = ADD $1,902.55.
+  - Another example: $2.85 → $2.00/sf on 2,200 sf = DEDUCT ($1,870.00).
 - **Lump sum:** type ADD or DEDUCT and an amount.
 
 On the GC proposal the total becomes **Base bid**, followed by an underlined **ALTERNATES (not included in base bid)** section: `ADD ALTERNATE #1 … ADD $3,120.00`, `DEDUCT ALTERNATE #2 … DEDUCT ($1,870.00)`, numbered in one running sequence.

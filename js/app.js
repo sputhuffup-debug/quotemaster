@@ -593,29 +593,58 @@
       var fields = '';
       var kindLabel = { line: 'Added scope', swap: 'VE swap', lump: 'Lump sum' }[a.kind];
       if (a.kind === 'line') {
-        var item = P.findCatalogItem(catalog, a.catalogSubject) || {};
-        var u = item.unit || 'sf';
-        fields = '<label class="alt-field"><span>Item</span><select id="alt-item-' + i + '" data-alt="' + esc(a.id) + '" data-af="catalogSubject">' +
-            options(catalog.map(function (c) { return [c.subject, c.subject + ' (' + c.unit + ')']; }), a.catalogSubject) + '</select></label>' +
-          inp('qty', 'Qty (' + u + ')', '', 80, true) +
-          (u === 'sf' ? '<label class="alt-field"><span>Height</span>' + textInput('alt-height-' + i, a.height || '', ' data-alt="' + esc(a.id) + '" data-af="height" placeholder="8\'" style="width:60px"') + '</label>' : '') +
-          inp('materialRate', '$ / ' + u, manualRates ? 'enter' : String(item.materialRate === null || item.materialRate === undefined ? 'enter' : item.materialRate), 70, need(['material'])) +
-          inp('unitsPerDay', u + ' / day', manualRates ? 'enter' : String(item.unitsPerDay === null || item.unitsPerDay === undefined ? 'enter' : item.unitsPerDay), 70, need(['/day'])) +
-          inp('laborDays', 'or days', r.laborDays !== undefined && !r.laborDaysEntered ? U.formatNumber(r.laborDays, 3) : '', 60, false);
+        var items = P.altItems(a);
+        fields = items.map(function (it, j) {
+          var cat = P.findCatalogItem(catalog, it.catalogSubject) || {};
+          var u = cat.unit || 'sf';
+          var x = (r.items || [])[j] || {};
+          function iin(f, label, placeholder, width, required) {
+            var v = it[f] === undefined || it[f] === null ? '' : it[f];
+            return '<label class="alt-field"><span>' + label + '</span>' +
+              numInput('alt-' + f + '-' + i + '-' + j, v, ' data-alt="' + esc(a.id) + '" data-ai="' + j + '" data-af="' + f + '" placeholder="' + esc(placeholder || '') + '" style="width:' + (width || 80) + 'px"' +
+                (required && String(v).trim() === '' ? ' class="num required"' : '')) + '</label>';
+          }
+          var noCatRate = function (f) { return manualRates || cat[f] === null || cat[f] === undefined; };
+          var blank = function (f) { return it[f] === undefined || it[f] === null || String(it[f]).trim() === ''; };
+          return '<div class="alt-item">' +
+            '<label class="alt-field"><span>' + (items.length > 1 ? 'Item ' + (j + 1) : 'Item') + '</span><select id="alt-item-' + i + '-' + j + '" data-alt="' + esc(a.id) + '" data-ai="' + j + '" data-af="catalogSubject">' +
+              options(catalog.map(function (c) { return [c.subject, c.subject + ' (' + c.unit + ')']; }), it.catalogSubject) + '</select></label>' +
+            iin('qty', 'Qty (' + u + ')', '', 80, true) +
+            (u === 'sf' ? '<label class="alt-field"><span>Height</span>' + textInput('alt-height-' + i + '-' + j, it.height || '', ' data-alt="' + esc(a.id) + '" data-ai="' + j + '" data-af="height" placeholder="8\'" style="width:60px"') + '</label>' : '') +
+            iin('materialRate', '$ / ' + u, noCatRate('materialRate') ? 'enter' : String(cat.materialRate), 70, blank('materialRate') && noCatRate('materialRate')) +
+            iin('unitsPerDay', u + ' / day', noCatRate('unitsPerDay') ? 'enter' : String(cat.unitsPerDay), 70, blank('unitsPerDay') && blank('laborDays') && noCatRate('unitsPerDay')) +
+            iin('laborDays', 'or days', x.laborDays !== undefined && !x.laborDaysEntered ? U.formatNumber(x.laborDays, 3) : '', 60, false) +
+            (items.length > 1 ? '<button type="button" class="small danger" data-act="alt-item-del" data-id="' + esc(a.id) + '" data-ai="' + j + '" title="Remove this item">✕</button>' : '') +
+            (items.length > 1 && x.unit ? '<span class="hint">' + U.formatMoney(x.material + x.labor) + '</span>' : '') +
+            '</div>';
+        }).join('') +
+        '<button type="button" class="small" data-act="alt-item-add" data-id="' + esc(a.id) + '">+ Add item</button>';
       } else if (a.kind === 'swap') {
-        var base = r.baseLine;
-        fields = '<label class="alt-field"><span>On base line</span><select id="alt-line-' + i + '" data-alt="' + esc(a.id) + '" data-af="lineKey"' + (need(['base line']) ? ' class="required"' : '') + '>' +
-            (baseLines.some(function (l) { return l.key === a.lineKey; }) ? '' : '<option value="">— pick a line —</option>') +
-            options(baseLines.map(function (l) { return [l.key, (l.scopeLabel || l.catalogSubject) + ' — ' + l.catalogSubject]; }), a.lineKey) + '</select></label>' +
-          inp('qty', 'Qty', base ? U.formatNumber(base.qty, 2) : '', 80, false) +
-          inp('materialRate', '$ / ' + (base ? base.unit : 'unit'), base && base.materialRate !== null ? String(base.materialRate) : '', 70, false) +
-          inp('unitsPerDay', (base ? base.unit : 'units') + ' / day', base && base.unitsPerDay !== null ? String(base.unitsPerDay) : '', 70, false) +
-          inp('laborDays', 'or days', r.laborDays !== undefined ? U.formatNumber(r.laborDays, 3) : '', 60, false) +
-          '<span class="hint alt-hint">Blank = same as the base line. Type only what changes.</span>';
+        var keys = P.altLineKeys(a);
+        var picked = baseLines.filter(function (l) { return keys.indexOf(l.key) !== -1; });
+        var single = picked.length === 1 ? picked[0] : null;
+        var units = picked.map(function (l) { return l.unit; });
+        var su = units.length && units.every(function (x) { return x === units[0]; }) ? units[0] : 'unit';
+        var lineList = baseLines.map(function (l, k) {
+          var on = keys.indexOf(l.key) !== -1;
+          return '<label class="check alt-line"><input type="checkbox" id="alt-line-' + i + '-' + k + '" data-alt="' + esc(a.id) + '" data-aline="' + esc(l.key) + '"' + (on ? ' checked' : '') + '> ' +
+            '<strong>' + esc(l.scopeLabel || l.catalogSubject) + '</strong> <span class="hint">' + esc(l.catalogSubject) + ' · ' +
+            U.formatNumber(l.qty, 2) + ' ' + l.unit + (l.materialRate !== null ? ' · ' + U.formatMoney(l.materialRate) + '/' + l.unit : '') + '</span></label>';
+        }).join('');
+        fields = '<div class="alt-lines' + (picked.length ? '' : ' required') + '"><span class="alt-lines-head">Applies to lines' + (picked.length ? '' : ' (pick at least one)') + '</span>' + lineList + '</div>' +
+          '<div class="alt-item">' +
+          inp('materialRate', 'New $ / ' + su, single && single.materialRate !== null ? String(single.materialRate) : 'same', 80, false) +
+          inp('materialDelta', 'or change $ / ' + su + ' by', '+0.65', 80, false) +
+          inp('unitsPerDay', su + ' / day', single && single.unitsPerDay !== null ? String(single.unitsPerDay) : 'same', 70, false) +
+          (single ? inp('qty', 'Qty', U.formatNumber(single.qty, 2), 80, false) + inp('laborDays', 'or days', r.laborDays !== undefined ? U.formatNumber(r.laborDays, 3) : '', 60, false) : '') +
+          '</div>' +
+          '<span class="hint alt-hint">Blank = same as each base line. ' +
+            (String(a.materialRate || '').trim() && String(a.materialDelta || '').trim() ? '<strong class="warn-text">New $ is used; the change-by amount is ignored.</strong> ' : '') +
+            (picked.length > 1 ? 'Qty and labor days can be changed when one line is picked.' : 'Pick several lines to apply the same change to each.') + '</span>';
       } else {
-        fields = '<label class="alt-field"><span>Add / deduct</span><select id="alt-dir-' + i + '" data-alt="' + esc(a.id) + '" data-af="direction">' +
+        fields = '<div class="alt-item"><label class="alt-field"><span>Add / deduct</span><select id="alt-dir-' + i + '" data-alt="' + esc(a.id) + '" data-af="direction">' +
             options([['add', 'ADD'], ['deduct', 'DEDUCT']], a.direction || 'add') + '</select></label>' +
-          inp('amount', 'Amount ($)', '', 100, true);
+          inp('amount', 'Amount ($)', '', 100, true) + '</div>';
       }
       var mlHint = a.kind !== 'lump' && (r.material || r.labor)
         ? '<div class="hint">M ' + (r.material < 0 ? '(' + U.formatMoney(-r.material) + ')' : U.formatMoney(r.material)) +
@@ -636,12 +665,12 @@
         '<div class="card-head"><h3>Alternates <span class="muted" style="font-weight:400">(not included in base bid)</span></h3>' +
           '<div class="row">' +
             '<button type="button" data-act="alt-add" data-kind="line"' + (catalog.length ? '' : ' disabled') + '>+ Added scope</button>' +
-            '<button type="button" data-act="alt-add" data-kind="swap"' + (baseLines.length ? '' : ' disabled') + '>+ VE swap on a line</button>' +
+            '<button type="button" data-act="alt-add" data-kind="swap"' + (baseLines.length ? '' : ' disabled') + '>+ VE swap on lines</button>' +
             '<button type="button" data-act="alt-add" data-kind="lump">+ Lump sum</button>' +
           '</div></div>' +
         (rows ? '<div class="table-wrap"><table class="data alt-table"><tbody>' + rows + '</tbody></table></div>'
-          : '<p class="hint" style="margin:0"><strong>Added scope</strong>: an extra line priced like the others (ADD). ' +
-            '<strong>VE swap</strong>: change a base line\'s $/sf, sf/day, days or qty; the difference is the ADD or DEDUCT. ' +
+          : '<p class="hint" style="margin:0"><strong>Added scope</strong>: one or more extra items priced like the others (ADD). ' +
+            '<strong>VE swap</strong>: pick one or more base lines and change their $/sf (new price or +/- an amount) or sf/day, e.g. Class C to Class A on some areas; the difference is the ADD or DEDUCT. ' +
             '<strong>Lump sum</strong>: type the amount. Alternates print as ADD ALTERNATE #1 / DEDUCT ALTERNATE #2 under the base bid.</p>') +
       '</div>';
   }
@@ -1129,7 +1158,20 @@
     if (t.dataset.alt !== undefined) {
       var alt = (state.quote.alternates || []).filter(function (x) { return x.id === t.dataset.alt; })[0];
       if (!alt) return;
-      alt[t.dataset.af] = t.value;
+      if (t.dataset.aline !== undefined) {            // VE swap: tick / untick a base line
+        var lk = P.altLineKeys(alt).filter(function (k) { return k !== t.dataset.aline; });
+        if (t.checked) lk.push(t.dataset.aline);
+        alt.lineKeys = lk; delete alt.lineKey;
+      } else if (t.dataset.ai !== undefined) {         // added scope: one of its items
+        alt.items = P.altItems(alt);
+        ['catalogSubject', 'qty', 'height', 'materialRate', 'unitsPerDay', 'laborDays'].forEach(function (f) { delete alt[f]; });
+        var it = alt.items[+t.dataset.ai];
+        if (!it) return;
+        it[t.dataset.af] = t.value;
+        if (t.dataset.af === 'catalogSubject') ensureQuoteHasItem(t.value);
+      } else {
+        alt[t.dataset.af] = t.value;
+      }
       changed(full ? 'full' : 'light');
       return;
     }
@@ -1256,13 +1298,13 @@
         var na = { id: 'a' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), kind: kind, title: '' };
         if (kind === 'line') {
           var cat = allCatalogItems();
-          na.catalogSubject = (state.priced.lines[0] && state.priced.lines[0].catalogSubject) || (cat[0] && cat[0].subject) || '';
-          ensureQuoteHasItem(na.catalogSubject);
           var bl = state.priced.lines[0];
-          if (bl && bl.unit === 'sf' && bl.height) na.height = U.formatFeet(bl.height);
+          var first = { catalogSubject: (bl && bl.catalogSubject) || (cat[0] && cat[0].subject) || '', qty: '' };
+          if (bl && bl.unit === 'sf' && bl.height) first.height = U.formatFeet(bl.height);
+          ensureQuoteHasItem(first.catalogSubject);
+          na.items = [first];
         } else if (kind === 'swap') {
-          var first = state.priced.lines.filter(function (l) { return !l.excluded; })[0];
-          na.lineKey = first ? first.key : '';
+          na.lineKeys = [];                              // tick the lines it applies to
         } else {
           na.direction = 'add';
         }
@@ -1270,6 +1312,23 @@
         changed();
         var tf = doc.getElementById('alt-title-' + (q.alternates.length - 1));
         if (tf) tf.focus();
+        break;
+      }
+      case 'alt-item-add': {
+        var ta = (q.alternates || []).filter(function (x) { return x.id === b.dataset.id; })[0];
+        if (!ta) break;
+        ta.items = P.altItems(ta);
+        var last = ta.items[ta.items.length - 1] || {};
+        ta.items.push({ catalogSubject: last.catalogSubject || '', height: last.height || '', qty: '' });
+        changed();
+        var ai = q.alternates.indexOf(ta);
+        var nq = doc.getElementById('alt-qty-' + ai + '-' + (ta.items.length - 1));
+        if (nq) nq.focus();
+        break;
+      }
+      case 'alt-item-del': {
+        var da = (q.alternates || []).filter(function (x) { return x.id === b.dataset.id; })[0];
+        if (da && da.items && da.items.length > 1) { da.items.splice(+b.dataset.ai, 1); changed(); }
         break;
       }
       case 'alt-del':
