@@ -110,7 +110,34 @@
     }
     var direct = findCatalogItem(rates.catalog, baseSubject);
     if (direct) return { item: direct };
+    // "FRP-alt-8'" prices as "FRP-8'" unless mapped otherwise
+    var stripped = stripAlt(baseSubject);
+    if (stripped !== baseSubject) {
+      var viaAlt = findCatalogItem(rates.catalog, stripped);
+      if (viaAlt) return { item: viaAlt };
+    }
     return { unmapped: true };
+  }
+
+  /* ---------- alternate take-off subjects ("FRP-alt-8'") ---------- */
+
+  var ALT_RE = /(^|[^a-z0-9])alt([^a-z0-9]|$)/i;
+
+  /** "FRP-alt-8'" -> "FRP-8'", "ALT FRP 8'" -> "FRP 8'" */
+  function stripAlt(subject) {
+    return String(subject || '').replace(/(^|[-_ ])alt(?=[-_ ]|$)[-_ ]?/i, function (m, pre) { return pre; })
+      .replace(/^[-_ ]+|[-_ ]+$/g, '').replace(/([-_ ])\1+/g, '$1');
+  }
+
+  /**
+   * Does this Bluebeam subject belong to the alternates (not the base bid)?
+   * Chosen on the Import tab (rates.altSubjects[subject] = true / false); otherwise true when the subject
+   * has "alt" as its own word or segment, e.g. "FRP-alt-8'".
+   */
+  function isAltSubject(subject, rates) {
+    var set = (rates && rates.altSubjects) || {};
+    if (Object.prototype.hasOwnProperty.call(set, subject)) return !!set[subject];
+    return ALT_RE.test(String(subject || ''));
   }
 
   /** Quantity contributed by one takeoff row, and how it was derived. */
@@ -202,6 +229,7 @@
       labor: quote.rates.labor || {},
       quantity: quote.rates.quantity || {},
       subjectMap: quote.rates.subjectMap || {},
+      altSubjects: quote.rates.altSubjects || {},
       // "manual": material $ and units/day are typed in on each quote (blank until entered).
       // "catalog": they default to the catalog item's rates.
       rateEntry: quote.rates.rateEntry === 'catalog' ? 'catalog' : 'manual'
@@ -243,7 +271,8 @@
           legacyKey: item.subject + '|' + hKey + roomKey,   // key format before per-subject lines
           item: item, unit: unit, subject: subject, height: unit === 'sf' ? height : null,
           room: quote.groupByRoom ? (room || '') : null,
-          rowIds: [], rooms: [], colors: {}, rawQty: 0, hasQty: false, manual: false
+          rowIds: [], rooms: [], colors: {}, rawQty: 0, hasQty: false, manual: false,
+          isAlternate: isAltSubject(subject, rates)   // alternate take-off line: priced, but not in the base bid
         };
         order.push(key);
       }
@@ -322,13 +351,15 @@
       var unit = g.unit || item.unit;
       var sameUnit = unit === item.unit;   // catalog rates are per the item's unit; don't reuse $/sf for EA
       // Quotes saved before per-subject lines keyed overrides by catalog item; still honour those.
-      var ov = overrides[key] || (g.legacyKey && overrides[g.legacyKey]) || {};
+      // ...but only when no current line uses that key itself (e.g. base "FRP-8'|8" vs alternate "FRP-alt-8'" priced as FRP-8').
+      var legacyOk = g.legacyKey && g.legacyKey !== key && !groups[g.legacyKey];
+      var ov = overrides[key] || (legacyOk && overrides[g.legacyKey]) || {};
       var line = {
         key: key,
         manual: g.manual,
         manualId: g.manualId,
         catalogSubject: item.subject,
-        legacyKey: g.legacyKey || null,
+        legacyKey: g.legacyKey && g.legacyKey !== key && !groups[g.legacyKey] ? g.legacyKey : null,
         code: item.code || '',
         unit: unit,
         unitFromCsv: !sameUnit,
@@ -338,7 +369,8 @@
         rowCount: g.rowIds.length,
         rooms: g.rooms,
         room: g.room,
-        excluded: !!ov.excluded
+        excluded: !!ov.excluded,
+        isAlternate: !!g.isAlternate
       };
       line.height = unit === 'sf' ? (ov.height !== undefined && ov.height !== '' ? U.parseFeet(ov.height) : g.height) : null;
       line.rawQty = g.rawQty;
@@ -409,6 +441,11 @@
     var totals = { material: 0, labor: 0, laborDays: 0, subtotal: 0, tax: 0, total: 0, taxPct: num(quote.taxPct, 0), linesMissingRates: 0, linesMissingRooms: 0 };
     lines.forEach(function (l) {
       if (l.excluded) return;
+      if (l.isAlternate) {   // priced for the alternates; not in the base bid
+        if (l.missingRates.length) warnings.push({ level: 'info', code: 'altlinerate', lineKey: l.key,
+          message: 'Alternate take-off line ' + (l.scopeLabel || l.catalogSubject) + ' (' + l.subject + '): enter ' + l.missingRates.join(' and ') + '.' });
+        return;
+      }
       if (l.qtyBelowTakeoff) {
         warnings.push({ level: 'warn', code: 'qtybelow', lineKey: l.key,
           message: (l.scopeLabel || l.catalogSubject) + ' (' + (l.subject || l.catalogSubject) + '): Total SQ ' + U.formatNumber(l.qty, 2) +
@@ -435,7 +472,7 @@
     totals.tax = U.roundMoney(totals.material * totals.taxPct / 100);
     totals.total = U.roundMoney(totals.subtotal + totals.tax);
 
-    if (lines.some(function (l) { return l.missingHourly && !l.excluded; })) {
+    if (lines.some(function (l) { return l.missingHourly && !l.excluded && !l.isAlternate; })) {
       warnings.unshift({ level: 'warn', code: 'needshourly',
         message: 'This job uses the ' + (area.zone === 'bay' ? 'Bay Area' : 'Local') + ' rate' + (area.city ? ' (' + area.city + ')' : '') +
           ', but that hourly rate is not set. Enter it under Rates for this quote, or in Settings.' });
@@ -543,9 +580,25 @@
         if (r.items.length === 1) {   // single item: same fields as before
           ['height', 'linealFt', 'materialRate', 'unitsPerDay', 'laborDays', 'laborDaysEntered'].forEach(function (f) { r[f] = r.items[0][f]; });
         }
+      } else if (a.kind === 'takeoff') {
+        // Alternate take-off lines ("FRP-alt-8'"), priced on the Pricing tab like base lines, summed.
+        var tkeys = altLineKeys(a);
+        var tl = tkeys.map(function (k) { return lineByKey[k]; }).filter(function (l) { return l && !l.excluded && l.isAlternate; });
+        r.staleLines = tkeys.length - tl.length;
+        r.takeoffLines = tl;
+        if (!tl.length) r.missing.push('take-off line');
+        tl.forEach(function (l) {
+          if (l.missingRates.length || l.missingHourly) r.missing.push((l.missingRates.length ? l.missingRates.join(' and ') : 'hourly rate') + ' on ' + (l.scopeLabel || l.subject));
+          r.material += l.material; r.labor += l.labor;
+        });
+        r.material = U.roundMoney(r.material); r.labor = U.roundMoney(r.labor);
+        r.signed = U.roundMoney(r.material + r.labor);
+        r.unit = commonUnit(tl);
+        r.qty = r.unit ? tl.reduce(function (t, l) { return t + l.qty; }, 0) : null;
+        r.description = uniq(tl.map(function (l) { return l.description; })).join('; ');
       } else {   // swap
         var keys = altLineKeys(a);
-        var lines = keys.map(function (k) { return lineByKey[k]; }).filter(function (l) { return l && !l.excluded; });
+        var lines = keys.map(function (k) { return lineByKey[k]; }).filter(function (l) { return l && !l.excluded && !l.isAlternate; });
         r.staleLines = keys.length - lines.length;   // picked lines no longer on the quote
         r.baseLines = lines;
         r.baseLine = lines[0] || null;
@@ -600,6 +653,8 @@
 
   global.Pricing = {
     priceAlternates: priceAlternates,
+    isAltSubject: isAltSubject,
+    stripAlt: stripAlt,
     altItems: altItems,
     altLineKeys: altLineKeys,
     NOUNS: NOUNS,

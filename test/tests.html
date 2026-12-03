@@ -748,6 +748,64 @@
       var S = Quote.buildSummary(q2);
       eq(S.alternates[1].appliesToLines.join() + '|' + S.alternates[1].appliesToLine, key + '|' + key, 'summary: appliesToLines (+ appliesToLine for v2 readers)');
     });
+    var ALT_CSV = ['Subject,Room,Color,Space,Page Index,Measurement,Measurement Unit,SQ. FT,Mat. Height,Install Height,Waste Sq FT.',
+      "FRP-8' (3),,,,,300,\"ft' in\"\"\",\"2,400\",,,\"2,568\"",
+      "FRP-8',,#FFFF00,,16,100,\"ft' in\"\"\",800,8,8',856",
+      "FRP-8',,#FFFF00,,16,100,\"ft' in\"\"\",800,8,8',856",
+      "FRP-8',,#FFFF00,,17,100,\"ft' in\"\"\",800,8,8',856",
+      "FRP-alt-8' (1),,,,,50,\"ft' in\"\"\",400,,,428",
+      "FRP-alt-8',,#FF8000,,18,50,\"ft' in\"\"\",400,8,8',428"].join('\n');
+    test('alternate take-off subjects ("FRP-alt-8\'")', function () {
+      eq(Pricing.isAltSubject("FRP-alt-8'", {}), true, "FRP-alt-8' is an alternate");
+      eq(Pricing.isAltSubject("ALT FRP 8'", {}), true, 'ALT as a word');
+      eq(Pricing.isAltSubject("SALT FRP", {}) || Pricing.isAltSubject("Altamont FRP", {}), false, '"alt" inside a word is not');
+      eq(Pricing.isAltSubject("FRP-alt-8'", { altSubjects: { "FRP-alt-8'": false } }), false, 'Import tab choice wins');
+      eq(Pricing.isAltSubject("FRP-8'", { altSubjects: { "FRP-8'": true } }), true, 'any subject can be made an alternate');
+      eq(Pricing.stripAlt("FRP-alt-8'") + ' | ' + Pricing.stripAlt("ALT-FRP-8'") + ' | ' + Pricing.stripAlt("FRP 8' ALT"), "FRP-8' | FRP-8' | FRP 8'", 'strip alt');
+      var p = Parse.parseCsvText(ALT_CSV);
+      var s = freshSettings();     // catalog rates $2.85 / 320 sf/day; rounding to 100 is not used here
+      s.quantity.roundTo = 0;
+      var q = newQ(s);
+      q.source = { fileName: 'alt.csv', rows: p.rows, subtotals: p.subtotals, warnings: [] };
+      var pr = Pricing.price(q, p.rows);
+      var base = pr.lines.filter(function (l) { return !l.isAlternate; });
+      var alt = pr.lines.filter(function (l) { return l.isAlternate; });
+      eq(base.length + '/' + alt.length, '1/1', 'one base line, one alternate take-off line');
+      eq(alt[0].catalogSubject, "FRP-8'", "FRP-alt-8' prices as the FRP-8' item");
+      eq(base[0].roomCount + ' / ' + alt[0].roomCount, '3 / 1', 'room counts from the group rows (3) and (1)');
+      eq(pr.totals.material, Units.roundMoney(2568 * 2.85), 'base bid has only the 3 rooms');
+      eq(pr.totals.total, base[0].total, 'base total = base line');
+      eq(alt[0].qty, 428, 'alternate room priced from its own takeoff (428 sf)');
+      ok(!pr.warnings.some(function (w) { return w.code === 'needsrooms' && w.lineKey === alt[0].key; }), 'alternate lines do not raise base warnings');
+      q.alternates = [{ id: 't', kind: 'takeoff', title: 'FRP AT 4TH ROOM', lineKeys: [alt[0].key] }];
+      pr = Pricing.price(q, p.rows);
+      var A = pr.alternates[0];
+      eq(A.direction + ' ' + A.amount, 'add ' + alt[0].total, 'ADD = the alternate line total');
+      eq(A.qty, 428, 'qty 428 sf');
+      eq(pr.totals.total, base[0].total, 'base bid still the 3 rooms');
+      var doc = Quote.render(q, pr, s, 'proposal');
+      eq((doc.match(/<tr><td class="doc-scope-label">/g) || []).length, 1, 'proposal line table: only the base line');
+      ok(/ADD ALTERNATE #1/.test(doc) && /FRP AT 4TH ROOM/.test(doc) && /428 sq ft/.test(doc), 'the 4th room is listed as ADD ALTERNATE #1');
+      var detail = Quote.render(q, pr, s, 'internal');
+      ok(/<em>\(alternate\)<\/em>/.test(detail), 'take-off detail marks the alternate rows');
+      var S = Quote.buildSummary(q);
+      eq(S.lines.length, 1, 'summary lines: base only');
+      eq(S.alternates[0].takeoffLines.length + ' ' + S.alternates[0].takeoffLines[0].bluebeamSubject, "1 FRP-alt-8'", 'summary: takeoff lines on the alternate');
+      q.alternates.push({ id: 'v', kind: 'swap', lineKeys: [alt[0].key, base[0].key], materialDelta: '1' });
+      eq(Pricing.price(q, p.rows).alternates[1].baseLines.length, 1, 'VE swaps only use base lines');
+      // regression: the base line's key ("FRP-8'|8") is also the alternate line's old-style key; it must not borrow it
+      var m = RqbStorage.normalizeSettings(null);   // manual rate entry
+      var qm = newQ(m);
+      var Lm = Pricing.price(qm, p.rows).lines;
+      qm.lineOverrides[Lm[0].key] = { materialRate: '2', rooms: '5' };
+      var am = Pricing.price(qm, p.rows).lines.filter(function (l) { return l.isAlternate; })[0];
+      eq(am.materialRate + ' ' + am.roomCount + ' ' + am.legacyKey, 'null 1 null', "alternate line does not pick up the base line's values");
+      q.rates.altSubjects = { "FRP-alt-8'": false };
+      pr = Pricing.price(q, p.rows);
+      eq(pr.lines.filter(function (l) { return l.isAlternate; }).length, 0, 'switched to Base bid: no alternate lines');
+      eq(pr.alternates[0].missing.join(), 'take-off line', 'the From take-off alternate is then incomplete');
+      eq(pr.totals.material, Units.roundMoney((2568 + 428) * 2.85), 'and the 4th room is in the base bid');
+    });
     test('incomplete alternates are flagged', function () {
       var s = RqbStorage.normalizeSettings(null);   // manual rate entry
       var q = newQ(s);

@@ -84,7 +84,7 @@ for line in s["lines"]:
 | `project` | object | `{ name, address }`. |
 | `constructionType` | string \| null | `"new"`, `"remodel"` or `null` (not specified). |
 | `laborRate` | object | The union labor rate used (below). |
-| `lines` | array | Line items on the quote, in printed order (below). Lines unticked on the Pricing tab are left out. |
+| `lines` | array | **Base-bid** line items, in printed order (below). Lines unticked on the Pricing tab, and alternate take-off lines (see `alternates[].takeoffLines`), are left out. |
 | `totals` | object | Base-bid totals (below). |
 | `alternates` | array | ADD / DEDUCT alternates, **not** included in the totals (below). |
 | `scopeOfWork` | string | The scope-of-work text as printed. Paragraphs are separated by a blank line (`\n\n`). |
@@ -150,11 +150,12 @@ for line in s["lines"]:
 | `number` | integer | 1, 2, 3 … (one running number). |
 | `name` | string | As printed: `"ADD ALTERNATE #1"`, `"DEDUCT ALTERNATE #2"`. |
 | `direction` | string | `"add"` or `"deduct"`. |
-| `kind` | string | `"line"` (added scope), `"swap"` (value engineering on a base line) or `"lump"` (typed amount). |
+| `kind` | string | `"line"` (added scope), `"swap"` (value engineering on base lines), `"lump"` (typed amount) or `"takeoff"` (alternate take-off lines from Bluebeam, e.g. subject `FRP-alt-8'`). |
 | `title` | string | Text printed on the proposal. |
 | `description` | string \| null | Material description (`line` / `swap`). |
 | `appliesToLines` | string[] | For `swap`: the `key`s of the base lines it changes (one or more). Empty for other kinds. |
 | `appliesToLine` | string \| null | First of `appliesToLines` (kept for readers of earlier version-2 files). |
+| `takeoffLines` | array | For `takeoff`: the alternate take-off lines, with the same fields as `summary.lines[]` (`key`, `scopeOfWork`, `description`, `bluebeamSubject`, `unit`, `takeoffQty`, `qty`, `heightFt`, `linealFt`, `materialRate`, `unitsPerDay`, `laborDays`, `material`, `labor`, `total`, `bluebeamRowIds`). Empty for other kinds. |
 | `items` | array | For `line`: each added item `{ catalogItem, description, unit, qty, heightFt, linealFt, materialRate, unitsPerDay, laborDays, material, labor }`. Empty for other kinds. |
 | `unit`, `qty` | string \| null, number \| null | Total quantity of the added items, or of the swapped lines (`null` when the units differ). |
 | `material`, `labor` | number | `line`: the added material / labor (all items). `swap`: the **difference** from the base lines, summed (negative = saving). `lump`: `0`. |
@@ -229,7 +230,7 @@ All optional. An absent key means automatic.
 |---|---|---|
 | `id`, `kind`, `title` | all | `kind`: `"line"`, `"swap"` or `"lump"`. |
 | `items[]` | `line` | The added items: `{ catalogSubject, qty, height, materialRate, unitsPerDay, laborDays }`. |
-| `lineKeys[]` | `swap` | `key`s of the base lines it applies to. |
+| `lineKeys[]` | `swap`, `takeoff` | `key`s of the base lines a swap applies to, or of the alternate take-off lines a `takeoff` alternate is made of. |
 | `materialRate`, `materialDelta`, `unitsPerDay` | `swap` | New $/unit, **or** change $/unit by ± (`"+0.65"`), and/or new units/day, applied to each line. Blank = same as the base line. `materialRate` wins if both are set. |
 | `qty`, `laborDays` | `swap` | Only used when exactly one line is in `lineKeys`. |
 | `direction`, `amount` | `lump` | `"add"` / `"deduct"` and the dollar amount. |
@@ -242,6 +243,7 @@ All optional. An absent key means automatic.
 | `labor` | `hourlyRate` (Local), `bayAreaHourlyRate`, `hoursPerDay`, `dailyAdder` (per diem + vehicle $/day), `dayRounding` (`none` / `half` / `whole`). |
 | `quantity` | `source` (`wasteSqFt` / `sqFt` / `calc`), `roundTo` (0 = none), `wastePct`. |
 | `subjectMap` | Bluebeam subject → catalog subject (`"__ignore__"` = leave off the quote). |
+| `altSubjects` | Bluebeam subject → `true` (goes into the alternates, not the base bid) / `false`. Without an entry, a subject with "alt" as its own word or segment (`FRP-alt-8'`) is an alternate. |
 | `rateEntry` | `"manual"` (material $ and units/day typed per line) or `"catalog"` (pre-filled from the catalog). |
 | `bayAreaCities` | Cities that get the Bay Area rate. |
 | `priceList` | Last imported Excel price list: `{ fileName, sheetName, importedAt, itemCount }` or `null`. |

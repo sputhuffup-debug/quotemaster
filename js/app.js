@@ -323,8 +323,10 @@
     var catalog = allCatalogItems();
     var mapRows = subjects.map(function (s, i) {
       var mapped = state.quote.rates.subjectMap[s.subject] || '';
-      var direct = P.findCatalogItem(state.quote.rates.catalog, s.subject) || P.findCatalogItem(state.settings.catalog, s.subject);
       var res = P.resolveSubject(s.subject, state.quote.rates);
+      var direct = P.findCatalogItem(state.quote.rates.catalog, s.subject) || P.findCatalogItem(state.settings.catalog, s.subject) ||
+        (!mapped && res.item ? res.item : null);   // e.g. FRP-alt-8' -> FRP-8'
+      var isAlt = P.isAltSubject(s.subject, state.quote.rates);
       var opts = [['', direct ? 'Auto: ' + direct.subject + ' — ' + (direct.description || '') : '— not mapped —']];
       catalog.forEach(function (c) { opts.push([c.subject, c.subject + ' — ' + (c.description || '')]); });
       opts.push([P.IGNORE, 'Ignore (leave off the quote)']);
@@ -333,6 +335,8 @@
         '<td class="num">' + s.rows + '</td>' +
         '<td class="num">' + U.formatNumber(s.waste, 2) + '</td>' +
         '<td><select id="map-' + i + '" data-map="' + esc(s.subject) + '">' + options(opts, mapped) + '</select></td>' +
+        '<td><select id="map-alt-' + i + '" data-altsubj="' + esc(s.subject) + '"' + (isAlt ? ' class="alt-pick"' : '') + '>' +
+          options([['base', 'Base bid'], ['alt', 'Alternate']], isAlt ? 'alt' : 'base') + '</select></td>' +
         '<td>' + (res.unmapped ? '<button type="button" class="small" data-act="new-cat" data-subject="' + esc(s.subject) + '">New catalog item…</button>' : '') + '</td>' +
         '</tr>';
     }).join('');
@@ -388,7 +392,7 @@
       '</div>' +
       '<div class="card">' +
         '<div class="card-head"><h3>Subject mapping</h3><span class="hint">Which catalog item each Bluebeam Subject is priced as. Choices are remembered for future imports.</span></div>' +
-        '<div class="table-wrap"><table class="data"><thead><tr><th>Bluebeam subject</th><th class="num">Rows</th><th class="num">Waste SF</th><th style="min-width:320px">Prices as</th><th></th></tr></thead>' +
+        '<div class="table-wrap"><table class="data"><thead><tr><th>Bluebeam subject</th><th class="num">Rows</th><th class="num">Waste SF</th><th style="min-width:320px">Prices as</th><th title="Base bid, or an alternate (not in the base bid)">Goes into</th><th></th></tr></thead>' +
         '<tbody>' + mapRows + '</tbody></table></div>' +
       '</div>' +
       '<div class="card">' +
@@ -467,7 +471,7 @@
         ' class="num w-xs' + (missing ? ' required' : '') + '"' +
         ' title="' + (f === 'materialRate' ? 'Material cost per ' + l.unit : 'Installed ' + l.unit + ' per crew-day (0 = no labor)') + '"');
     }
-    var body = lines.map(function (l, i) {
+    var rowHtml = lines.map(function (l, i) {
       var ov = q.lineOverrides[l.key] || {};
       function ovInput(f, id, val, auto, cls) {
         var has = ov[f] !== undefined && ov[f] !== '';
@@ -510,6 +514,7 @@
           '</div><div class="scope-preview' + (l.scopeLabelOverridden ? ' typed' : '') + '" title="' + (l.scopeLabelOverridden ? 'Typed on the Quote tab' : 'Printed as the scope of work') + '">' +
             esc(l.scopeLabel || '—') + '</div></td>' +
         '<td class="item-cell"><strong>' + esc(l.catalogSubject) + '</strong>' + (l.manual ? ' <span class="pill">manual</span>' : '') +
+          (l.isAlternate ? ' <span class="pill' + (altUse(l) ? '' : ' warn') + '">' + esc(altUse(l) || 'not in any alternate') + '</span>' : '') +
           (l.subject && l.subject.toLowerCase() !== l.catalogSubject.toLowerCase() ? ' <span class="pill" title="Bluebeam subject">' + esc(l.subject) + '</span>' : '') +
           (l.room ? ' <span class="pill">' + esc(l.room) + '</span>' : '') +
           '<div class="hint">' + esc(l.description) + '</div></td>' +
@@ -528,9 +533,16 @@
         '<td>' + (l.manual ? '<button type="button" class="small danger" data-act="del-manual" data-id="' + esc(l.manualId) + '" title="Remove line">✕</button>' :
           (Object.keys(ov).length ? '<button type="button" class="small link" data-act="reset-line" data-line="' + esc(l.key) + '" title="Clear overrides on this line">reset</button>' : '')) + '</td>' +
         '</tr>';
-    }).join('');
+    });
+    var body = rowHtml.filter(function (h, i) { return !lines[i].isAlternate; }).join('');
+    var altBody = rowHtml.filter(function (h, i) { return lines[i].isAlternate; }).join('');
 
     var t = priced.totals;
+    var altTable = altBody ? '<h3 style="margin-top:18px">Alternate take-off lines <span class="muted" style="font-weight:400">(not in base bid; priced here, listed under Alternates)</span></h3>' +
+      '<div class="table-wrap"><table class="data alt-lines-table"><thead><tr>' +
+      '<th></th><th>Scope of work <span class="hint">(count · type · note)</span></th><th>Item</th><th>Height</th><th class="num">' + (anyNonSf ? 'Takeoff qty' : 'Waste Sq Ft') + '</th><th>' + (anyNonSf ? 'Priced qty' : 'Total SQ') + '</th><th class="num">Lineal ft</th>' +
+      '<th>' + (anyNonSf ? 'Material $ / unit' : 'Material $ / sf') + '</th><th>' + (anyNonSf ? 'Install units / day' : 'Install sf / day') + '</th><th class="num">Labor days</th><th class="num">Material</th><th class="num">Labor</th><th class="num">Total</th><th></th>' +
+      '</tr></thead><tbody>' + altBody + '</tbody></table></div>' : '';
     var catalog = allCatalogItems();
     var addRow = '' +
       '<div class="row" style="margin-top:12px">' +
@@ -559,6 +571,7 @@
           '<td class="num">' + U.formatMoney(t.material) + '</td><td class="num">' + U.formatMoney(t.labor) + '</td>' +
           '<td class="num">' + U.formatMoney(t.subtotal) + '</td><td></td></tr></tfoot></table></div>' : '') +
         addRow +
+        altTable +
       '</div>' +
       renderTotalsBar() +
       renderAlternatesCard() +
@@ -578,7 +591,8 @@
     var res = {};
     (priced.alternates || []).forEach(function (r) { res[r.id] = r; });
     var catalog = allCatalogItems();
-    var baseLines = priced.lines.filter(function (l) { return !l.excluded; });
+    var baseLines = priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; });
+    var altLines = priced.lines.filter(function (l) { return !l.excluded && l.isAlternate; });
     var manualRates = q.rates.rateEntry !== 'catalog';
 
     var rows = alts.map(function (a, i) {
@@ -591,7 +605,7 @@
             (required && String(v).trim() === '' ? ' class="num required"' : '')) + '</label>';
       }
       var fields = '';
-      var kindLabel = { line: 'Added scope', swap: 'VE swap', lump: 'Lump sum' }[a.kind];
+      var kindLabel = { line: 'Added scope', swap: 'VE swap', lump: 'Lump sum', takeoff: 'From take-off' }[a.kind];
       if (a.kind === 'line') {
         var items = P.altItems(a);
         fields = items.map(function (it, j) {
@@ -619,6 +633,17 @@
             '</div>';
         }).join('') +
         '<button type="button" class="small" data-act="alt-item-add" data-id="' + esc(a.id) + '">+ Add item</button>';
+      } else if (a.kind === 'takeoff') {
+        var tkeys = P.altLineKeys(a);
+        var tpicked = altLines.filter(function (l) { return tkeys.indexOf(l.key) !== -1; });
+        fields = '<div class="alt-lines' + (tpicked.length ? '' : ' required') + '"><span class="alt-lines-head">Alternate take-off lines' + (tpicked.length ? '' : ' (pick at least one)') + '</span>' +
+          altLines.map(function (l, k) {
+            var on = tkeys.indexOf(l.key) !== -1;
+            return '<label class="check alt-line"><input type="checkbox" id="alt-tline-' + i + '-' + k + '" data-alt="' + esc(a.id) + '" data-aline="' + esc(l.key) + '"' + (on ? ' checked' : '') + '> ' +
+              '<strong>' + esc(l.scopeLabel || l.subject) + '</strong> <span class="hint">' + esc(l.subject) + ' · ' + U.formatNumber(l.qty, 2) + ' ' + l.unit +
+              ' · ' + (l.missingRates.length ? '<span class="warn-text">enter ' + esc(l.missingRates.join(' and ')) + ' in the table above</span>' : U.formatMoney(l.total)) + '</span></label>';
+          }).join('') + '</div>' +
+          '<span class="hint alt-hint">Priced from the alternate take-off lines on this tab (Bluebeam subjects marked Alternate on the Import tab).</span>';
       } else if (a.kind === 'swap') {
         var keys = P.altLineKeys(a);
         var picked = baseLines.filter(function (l) { return keys.indexOf(l.key) !== -1; });
@@ -652,8 +677,9 @@
       return '<tr>' +
         '<td class="alt-num"><strong>#' + (i + 1) + '</strong><div><span class="pill">' + kindLabel + '</span></div></td>' +
         '<td style="min-width:240px">' + textInput('alt-title-' + i, a.title || '', ' data-alt="' + esc(a.id) + '" data-af="title" style="width:100%" placeholder="' +
-          esc(a.kind === 'line' ? "(1) ROOM @ 8' AFF - FRP AT DISH ROOM" : a.kind === 'swap' ? 'VE: CLASS C IN LIEU OF CLASS A' : 'REMOVE EXISTING TILE') + '"') +
-          '<div class="hint">Printed on the proposal</div></td>' +
+          esc(a.kind === 'line' ? "(1) ROOM @ 8' AFF - FRP AT DISH ROOM" : a.kind === 'swap' ? 'VE: CLASS C IN LIEU OF CLASS A'
+            : a.kind === 'takeoff' ? ((r.takeoffLines || []).map(function (l) { return l.scopeLabel || l.subject; }).join('; ') || 'FRP AT STORAGE ROOM') : 'REMOVE EXISTING TILE') + '"') +
+          '<div class="hint">' + (a.kind === 'takeoff' && !String(a.title || '').trim() ? 'Printed on the proposal (blank = the scope of work shown)' : 'Printed on the proposal') + '</div></td>' +
         '<td><div class="alt-fields">' + fields + '</div></td>' +
         '<td class="num alt-result' + (r.direction === 'deduct' ? ' deduct' : '') + '"><strong>' + altPriceText(r) + '</strong>' + mlHint + '</td>' +
         '<td><button type="button" class="small danger" data-act="alt-del" data-id="' + esc(a.id) + '" title="Remove alternate">✕</button></td>' +
@@ -667,6 +693,7 @@
             '<button type="button" data-act="alt-add" data-kind="line"' + (catalog.length ? '' : ' disabled') + '>+ Added scope</button>' +
             '<button type="button" data-act="alt-add" data-kind="swap"' + (baseLines.length ? '' : ' disabled') + '>+ VE swap on lines</button>' +
             '<button type="button" data-act="alt-add" data-kind="lump">+ Lump sum</button>' +
+            '<button type="button" data-act="alt-add" data-kind="takeoff"' + (altLines.length ? '' : ' disabled title="Mark a Bluebeam subject as Alternate on the Import tab first"') + '>+ From take-off</button>' +
           '</div></div>' +
         (rows ? '<div class="table-wrap"><table class="data alt-table"><tbody>' + rows + '</tbody></table></div>'
           : '<p class="hint" style="margin:0"><strong>Added scope</strong>: one or more extra items priced like the others (ADD). ' +
@@ -683,7 +710,7 @@
     var lineCards = lines.map(function (l, i) {
       var ov = q.lineOverrides[l.key] || {};
       return '<div class="card" style="background:#fafbfc">' +
-        '<div class="card-head"><strong>' + esc(l.scopeLabel || l.catalogSubject) + '</strong><span class="hint">' + esc(l.catalogSubject) + ' · ' + U.formatMoney(l.total) + '</span></div>' +
+        '<div class="card-head"><strong>' + esc(l.scopeLabel || l.catalogSubject) + (l.isAlternate ? ' <span class="pill">alternate take-off</span>' : '') + '</strong><span class="hint">' + esc(l.catalogSubject) + ' · ' + U.formatMoney(l.total) + '</span></div>' +
         field('Scope of work', textInput('qd-label-' + i, l.scopeLabelOverridden ? l.scopeLabel : '', ' data-line="' + esc(l.key) + '" data-ov="scopeLabel" placeholder="' + esc(l.scopeLabelAuto) + '"' +
           (l.scopeLabelOverridden ? ' class="overridden"' : '')) +
           '<span class="hint">' + (l.scopeLabelOverridden ? 'Typed by hand. Clear it to go back to the automatic label.' : 'Automatic from the Pricing tab (count, type, height, note). Type here to replace it.') + '</span>') +
@@ -996,6 +1023,12 @@
           if (m !== P.IGNORE) ensureQuoteHasItem(m);
         }
         if (!P.findCatalogItem(q.rates.catalog, r.baseSubject)) ensureQuoteHasItem(r.baseSubject);
+        if (!P.findCatalogItem(q.rates.catalog, r.baseSubject)) ensureQuoteHasItem(P.stripAlt(r.baseSubject));   // FRP-alt-8' -> FRP-8'
+        var as = (state.settings.altSubjects || {})[r.baseSubject];
+        if (as !== undefined && (q.rates.altSubjects || {})[r.baseSubject] === undefined) {
+          q.rates.altSubjects = q.rates.altSubjects || {};
+          q.rates.altSubjects[r.baseSubject] = as;
+        }
       });
 
       var g = guessFromFileName(file.name);
@@ -1007,8 +1040,10 @@
       if (filled.length) q.source.autoFilled = 'Filled in ' + filled.join(' and ') + ' from the file name. Check them on the Quote tab.';
 
       state.tab = 'import';
+      recompute();
+      var made = addTakeoffAlternates();
       changed();
-      toast('Imported ' + parsed.rows.length + ' markup rows from ' + file.name);
+      toast('Imported ' + parsed.rows.length + ' markup rows from ' + file.name + (made ? '. ' + made + ' alternate' + (made === 1 ? '' : 's') + ' added from alternate take-off lines.' : ''));
     }, function (e) { toast(e.message, true); });
   }
 
@@ -1077,6 +1112,45 @@
     setTimeout(restore, 1000);
   }
 
+  /** Which alternate a take-off line is in ("In ADD ALT #2"), or '' if none. */
+  function altUse(l) {
+    var hit = (state.priced.alternates || []).filter(function (a) {
+      return a.kind === 'takeoff' && (a.takeoffLines || []).some(function (x) { return x.key === l.key; });
+    });
+    return hit.length ? 'In ' + hit.map(function (a) { return (a.direction === 'deduct' ? 'DEDUCT' : 'ADD') + ' ALT #' + a.number; }).join(', ') : '';
+  }
+
+  /**
+   * Give every alternate take-off line that is in no alternate its own "From take-off" alternate.
+   * Run on import and when a subject is switched to Alternate (not on every edit, so deleting one sticks).
+   */
+  function addTakeoffAlternates() {
+    var q = state.quote;
+    var used = {};
+    (q.alternates || []).forEach(function (a) { if (a.kind === 'takeoff') P.altLineKeys(a).forEach(function (k) { used[k] = true; }); });
+    var made = 0;
+    state.priced.lines.forEach(function (l) {
+      if (!l.isAlternate || l.excluded || used[l.key]) return;
+      q.alternates = (q.alternates || []).concat([{ id: 'a' + Date.now().toString(36) + (made++) + Math.floor(Math.random() * 1e4).toString(36), kind: 'takeoff', title: '', lineKeys: [l.key] }]);
+    });
+    if (made) recompute();
+    return made;
+  }
+
+  /** Import tab: put a Bluebeam subject in the base bid or the alternates (remembered for future imports). */
+  function setAltSubject(subject, isAlt) {
+    var q = state.quote;
+    q.rates.altSubjects = q.rates.altSubjects || {};
+    q.rates.altSubjects[subject] = isAlt;
+    state.settings.altSubjects = state.settings.altSubjects || {};
+    state.settings.altSubjects[subject] = isAlt;
+    S.saveSettings(state.settings);
+    recompute();
+    var made = isAlt ? addTakeoffAlternates() : 0;
+    changed();
+    if (made) toast('Added ' + made + ' alternate' + (made === 1 ? '' : 's') + ' for ' + subject + '. Price it on the Pricing tab.');
+  }
+
   function setMapping(subject, value) {
     var q = state.quote;
     if (value) {
@@ -1143,6 +1217,7 @@
       return;
     }
     if (t.dataset.map !== undefined) { setMapping(t.dataset.map, t.value); return; }
+    if (t.dataset.altsubj !== undefined) { setAltSubject(t.dataset.altsubj, t.value === 'alt'); return; }
     if (t.dataset.qnum !== undefined) {
       var qn = parseInt(String(t.value).replace(/[^\d]/g, ''), 10);
       if (setQuoteNumberPart(qn)) changed('light');
@@ -1303,7 +1378,7 @@
           if (bl && bl.unit === 'sf' && bl.height) first.height = U.formatFeet(bl.height);
           ensureQuoteHasItem(first.catalogSubject);
           na.items = [first];
-        } else if (kind === 'swap') {
+        } else if (kind === 'swap' || kind === 'takeoff') {
           na.lineKeys = [];                              // tick the lines it applies to
         } else {
           na.direction = 'add';
