@@ -381,7 +381,8 @@
           "enum": [
             "line",
             "swap",
-            "lump"
+            "lump",
+            "takeoff"
           ]
         },
         "title": {
@@ -495,6 +496,83 @@
               },
               "labor": {
                 "$ref": "#/$defs/money"
+              }
+            }
+          }
+        },
+        "takeoffLines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "scopeOfWork": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "bluebeamSubject": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unit": {
+                "$ref": "#/$defs/unit"
+              },
+              "takeoffQty": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "qty": {
+                "type": "number"
+              },
+              "heightFt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "linealFt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "materialRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unitsPerDay": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "laborDays": {
+                "type": "number"
+              },
+              "material": {
+                "$ref": "#/$defs/money"
+              },
+              "labor": {
+                "$ref": "#/$defs/money"
+              },
+              "total": {
+                "$ref": "#/$defs/money"
+              },
+              "bluebeamRowIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -880,7 +958,8 @@
           "enum": [
             "line",
             "swap",
-            "lump"
+            "lump",
+            "takeoff"
           ]
         },
         "title": {
@@ -1084,6 +1163,12 @@
               }
             }
           ]
+        },
+        "altSubjects": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
         }
       }
     }

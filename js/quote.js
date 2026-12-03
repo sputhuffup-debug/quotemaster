@@ -31,6 +31,7 @@
       labor: clone(settings.labor),
       quantity: clone(settings.quantity),
       subjectMap: clone(settings.subjectMap || {}),
+      altSubjects: clone(settings.altSubjects || {}),
       rateEntry: settings.rateEntry === 'catalog' ? 'catalog' : 'manual',
       bayAreaCities: clone(settings.bayAreaCities || []),
       priceList: settings.priceList ? clone(settings.priceList) : null
@@ -117,6 +118,7 @@
     out.rates = out.rates || ratesFromSettings(settings);
     out.rates.catalog = (out.rates.catalog || []).map(global.Pricing.normalizeCatalogItem);
     out.rates.subjectMap = out.rates.subjectMap || {};
+    out.rates.altSubjects = out.rates.altSubjects || {};
     // Quotes saved before manual rate entry existed were priced from the catalog; keep their numbers.
     if (out.rates.rateEntry !== 'manual' && out.rates.rateEntry !== 'catalog') out.rates.rateEntry = 'catalog';
     out.rates.labor = Object.assign({}, settings.labor, out.rates.labor || {});
@@ -229,7 +231,7 @@
         perDiemVehiclePerDay: U.parseNumber(lab.dailyAdder),
         dayRate: round2(priced.dayRate)
       },
-      lines: priced.lines.filter(function (l) { return !l.excluded; }).map(function (l) {
+      lines: priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; }).map(function (l) {
         return {
           key: l.key,
           scopeOfWork: l.scopeLabel,
@@ -274,6 +276,12 @@
           title: a.title,
           description: a.description || null,
           appliesToLines: a.kind === 'swap' && a.baseLines ? a.baseLines.map(function (b) { return b.key; }) : [],
+          takeoffLines: a.kind === 'takeoff' && a.takeoffLines ? a.takeoffLines.map(function (l) {
+            return { key: l.key, scopeOfWork: l.scopeLabel, description: l.description, bluebeamSubject: l.subject, unit: l.unit,
+              takeoffQty: round2(l.rawQty), qty: round2(l.qty), heightFt: l.height, linealFt: l.linealFt, materialRate: l.materialRate,
+              unitsPerDay: l.unitsPerDay, laborDays: round2(l.laborDays), material: l.material, labor: l.labor, total: l.total,
+              bluebeamRowIds: l.rowIds.slice() };
+          }) : [],
           appliesToLine: a.kind === 'swap' && a.baseLine ? a.baseLine.key : null,   // first of appliesToLines (version 2 files)
           items: a.kind === 'line' && a.items ? a.items.filter(function (x) { return x.unit; }).map(function (x) {
             return { catalogItem: x.catalogSubject, description: x.description, unit: x.unit, qty: round2(x.qty), heightFt: x.height,
@@ -411,7 +419,7 @@
     var seen = {};
     var paras = [];
     (priced.lines || []).forEach(function (l) {
-      if (l.excluded) return;
+      if (l.excluded || l.isAlternate) return;
       var s = String(l.scope || '').trim();
       if (s && !seen[s]) { seen[s] = true; paras.push(s); }
     });
@@ -480,6 +488,12 @@
         return esc(x.description) + ' &mdash; ' + qtyText(x.qty, x.unit);
       }).join('<br>');
     }
+    if (a.kind === 'takeoff' && a.takeoffLines && a.takeoffLines.length) {
+      var titled = !!a.title;   // untitled: the scope labels are already the title
+      return a.takeoffLines.map(function (l) {
+        return (titled ? scopeLabelHtml(l.scopeLabel || l.subject) + ' &mdash; ' : '') + esc(l.description) + ' &mdash; ' + qtyText(l.qty, l.unit);
+      }).join('<br>');
+    }
     if (a.kind === 'swap' && a.baseLines && a.baseLines.length) {
       var labels = a.baseLines.map(function (b) { return scopeLabelHtml(b.scopeLabel || b.catalogSubject); });
       return 'Applies to: ' + labels.join('; ') + (a.baseLines.length === 1 ? ' &mdash; ' + esc(a.baseLines[0].description) : '');
@@ -495,6 +509,13 @@
       return [head, a.parts.map(function (p) {
         return scopeLabelHtml(p.line.scopeLabel || p.line.catalogSubject) + ' (' + qtyText(p.qty, p.line.unit) + '): ' + signed(p.material + p.labor);
       }).join('; ')];
+    }
+    if (a.kind === 'takeoff' && a.takeoffLines) {
+      return a.takeoffLines.filter(function (l) { return l.materialRate !== null; }).map(function (l) {
+        return esc(l.subject) + ': ' + U.formatMoney(l.materialRate) + '/' + l.unit +
+          (l.laborDaysOverridden ? ', ' + U.formatNumber(l.laborDays, 3) + ' days (entered)'
+            : (l.unitsPerDay ? ', ' + U.formatNumber(l.unitsPerDay, 2) + ' ' + l.unit + '/day = ' + U.formatNumber(l.laborDays, 3) + ' days' : ''));
+      });
     }
     if (a.kind === 'line' && a.items) {
       return a.items.filter(function (x) { return x.unit && x.materialRate !== null && x.materialRate !== undefined; }).map(function (x) {
@@ -526,7 +547,8 @@
       var signed = function (v) { return v ? (v < 0 ? '(' + U.formatMoney(-v) + ')' : U.formatMoney(v)) : ''; };
       return '<tr>' +
         '<td class="doc-alt-name">' + altName(a) + '</td>' +
-        '<td><div class="doc-alt-title">' + (esc(a.title) || '&nbsp;') + '</div>' + (detail ? '<div class="doc-code">' + detail + '</div>' : '') + calc + '</td>' +
+        '<td><div class="doc-alt-title">' + (esc(a.title) || (a.kind === 'takeoff' && a.takeoffLines && a.takeoffLines.length
+          ? a.takeoffLines.map(function (l) { return scopeLabelHtml(l.scopeLabel || l.subject); }).join('; ') : '&nbsp;')) + '</div>' + (detail ? '<div class="doc-code">' + detail + '</div>' : '') + calc + '</td>' +
         (showQty ? '<td class="num">' + altQty(a) + '</td>' : '') +
         (opts.internal ? '<td class="num">' + signed(a.material) + '</td><td class="num">' + signed(a.labor) + '</td>' : '') +
         '<td class="num doc-strong">' + altPrice(a) + '</td></tr>';
@@ -536,7 +558,7 @@
   }
 
   function renderInternal(quote, priced, settings) {
-    var lines = priced.lines.filter(function (l) { return !l.excluded; });
+    var lines = priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; });
     var allSf = lines.every(function (l) { return l.unit === 'sf'; });
     var body = lines.map(function (l) {
       var detail = [];
@@ -635,7 +657,7 @@
       var rowBg = U.tint(r.color);
       var unit = global.Parse && global.Parse.rowUnit ? global.Parse.rowUnit(r) : null;
       var material = excluded ? '<em>Excluded</em>'
-        : (l ? esc(l.description) : '<em>Not priced</em>');
+        : (l ? esc(l.description) + (l.isAlternate ? ' <em>(alternate)</em>' : '') : '<em>Not priced</em>');
       return '<tr' + (excluded || !l ? ' class="doc-muted"' : '') + (rowBg ? ' style="background:' + rowBg + '"' : '') + '>' +
         '<td>' + esc(r.subject) + '</td><td>' + esc(r.room || r.space) + '</td><td class="num">' + esc(r.page) + '</td>' +
         '<td class="num">' + U.formatNumber(r.measurement, 2) + (unitSuffix[unit] || '') + '</td>' +
@@ -663,7 +685,7 @@
   }
 
   function renderProposal(quote, priced, settings) {
-    var lines = priced.lines.filter(function (l) { return !l.excluded; });
+    var lines = priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; });
     var p = quote.proposal || {};
     var lump = !!p.lumpSum;
     var split = !!p.showSplit && !lump;

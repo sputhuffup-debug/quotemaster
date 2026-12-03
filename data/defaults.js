@@ -22,6 +22,9 @@ window.DEFAULTS = {
   ],
   // Remembered Bluebeam Subject -> catalog subject mappings ("__ignore__" = leave off the quote).
   subjectMap: {},
+  // Bluebeam subjects that go into the alternates instead of the base bid (true) or explicitly not (false).
+  // Without an entry, a subject with "alt" as its own word or segment ("FRP-alt-8'") is an alternate.
+  altSubjects: {},
   // Labor cost per crew-day = hourlyRate × hoursPerDay + dailyAdder (per diem + vehicle use) = $1,584.00
   // Union rates (2026): hourlyRate = Local rate $140/hr; bayAreaHourlyRate = Bay Area rate $148/hr.
   // Which one a quote uses comes from the project city (bayAreaCities below), or is picked on the Pricing tab.

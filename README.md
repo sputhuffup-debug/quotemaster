@@ -354,6 +354,12 @@ Output = `print.css` + `window.print()` → user picks "Save as PDF". No PDF lib
   - Example, Class C → Class A on part of the work: tick two of three lines, +$0.65/sf on 1,351 + 1,576 sf = ADD $1,902.55.
   - Another example: $2.85 → $2.00/sf on 2,200 sf = DEDUCT ($1,870.00).
 - **Lump sum:** type ADD or DEDUCT and an amount.
+- **From take-off:** areas measured in Revu that should **not** be in the base bid.
+  - Give those markups their own Subject with "alt" in it, e.g. **FRP-alt-8'** for a 4th room. On the Import tab they default to **Goes into: Alternate**. Any subject can be switched between Base bid and Alternate there, and the choice is remembered.
+  - "FRP-alt-8'" prices as the **FRP-8'** catalog item unless mapped otherwise.
+  - Alternate subjects become **alternate take-off lines**: a separate table on the Pricing tab, priced like base lines (count / type, Total SQ, $/sf, sf/day) but never in the base bid, VE swaps or the base scope of work.
+  - Importing creates one *From take-off* alternate per alternate line, e.g. ADD ALTERNATE #1 = the 4th room. Tick more lines to combine them, or add your own.
+  - An untitled one prints its scope of work as the title. The take-off detail page marks alternate rows "(alternate)".
 
 On the GC proposal the total becomes **Base bid**, followed by an underlined **ALTERNATES (not included in base bid)** section: `ADD ALTERNATE #1 … ADD $3,120.00`, `DEDUCT ALTERNATE #2 … DEDUCT ($1,870.00)`, numbered in one running sequence.
 - The internal take-off adds each alternate's material/labor difference and what was changed.

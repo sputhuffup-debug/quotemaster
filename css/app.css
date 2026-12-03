@@ -231,3 +231,6 @@ table.data td.item-cell { min-width: 220px; }
 .alt-lines-head { font-size: 11px; font-weight: 600; color: var(--muted); }
 .alt-line { font-size: 13px; }
 .alt-fields > button { align-self: flex-start; }
+
+/* Import tab: subject goes into the alternates */
+select.alt-pick { background: #fff8d6; font-weight: 600; }
