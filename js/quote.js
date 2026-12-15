@@ -32,6 +32,7 @@
       quantity: clone(settings.quantity),
       subjectMap: clone(settings.subjectMap || {}),
       altSubjects: clone(settings.altSubjects || {}),
+      subjectQty: clone(settings.subjectQty || {}),
       rateEntry: settings.rateEntry === 'catalog' ? 'catalog' : 'manual',
       bayAreaCities: clone(settings.bayAreaCities || []),
       priceList: settings.priceList ? clone(settings.priceList) : null
@@ -119,6 +120,7 @@
     out.rates.catalog = (out.rates.catalog || []).map(global.Pricing.normalizeCatalogItem);
     out.rates.subjectMap = out.rates.subjectMap || {};
     out.rates.altSubjects = out.rates.altSubjects || {};
+    out.rates.subjectQty = out.rates.subjectQty || {};
     // Quotes saved before manual rate entry existed were priced from the catalog; keep their numbers.
     if (out.rates.rateEntry !== 'manual' && out.rates.rateEntry !== 'catalog') out.rates.rateEntry = 'catalog';
     out.rates.labor = Object.assign({}, settings.labor, out.rates.labor || {});
@@ -242,6 +244,8 @@
           manual: !!l.manual,
           unit: l.unit,
           takeoffQty: l.manual ? null : round2(l.rawQty),
+          qtySource: l.manual ? null : (l.qtySource || 'auto'),
+          wastePct: l.manual ? null : (l.wastePct || 0),
           qty: round2(l.qty),
           qtyEnteredBelowTakeoff: !!l.qtyBelowTakeoff,
           heightFt: l.height,
@@ -278,7 +282,7 @@
           appliesToLines: a.kind === 'swap' && a.baseLines ? a.baseLines.map(function (b) { return b.key; }) : [],
           takeoffLines: a.kind === 'takeoff' && a.takeoffLines ? a.takeoffLines.map(function (l) {
             return { key: l.key, scopeOfWork: l.scopeLabel, description: l.description, bluebeamSubject: l.subject, unit: l.unit,
-              takeoffQty: round2(l.rawQty), qty: round2(l.qty), heightFt: l.height, linealFt: l.linealFt, materialRate: l.materialRate,
+              takeoffQty: round2(l.rawQty), qtySource: l.qtySource || 'auto', wastePct: l.wastePct || 0, qty: round2(l.qty), heightFt: l.height, linealFt: l.linealFt, materialRate: l.materialRate,
               unitsPerDay: l.unitsPerDay, laborDays: round2(l.laborDays), material: l.material, labor: l.labor, total: l.total,
               bluebeamRowIds: l.rowIds.slice() };
           }) : [],

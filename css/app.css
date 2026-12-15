@@ -234,3 +234,11 @@ table.data td.item-cell { min-width: 220px; }
 
 /* Import tab: subject goes into the alternates */
 select.alt-pick { background: #fff8d6; font-weight: 600; }
+
+/* Pricing: which CSV column a subject's quantity comes from, + extra waste % */
+.qty-from { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; margin-top: 4px; font-weight: 400; }
+table.data .qty-from select { font-size: 11px; padding: 1px 2px; width: 108px; }
+.qty-from label { font-size: 11px; white-space: nowrap; }
+table.data .qty-from input { font-size: 11px; padding: 1px 3px; }
+.qty-from .hint { flex-basis: 100%; text-align: right; }
+select.overridden { background: #fff7d6; }

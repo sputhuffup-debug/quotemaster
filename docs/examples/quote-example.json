@@ -36,6 +36,8 @@
         "manual": false,
         "unit": "sf",
         "takeoffQty": 2184,
+        "qtySource": "auto",
+        "wastePct": 0,
         "qty": 2200,
         "qtyEnteredBelowTakeoff": false,
         "heightFt": 8,
@@ -96,7 +98,8 @@
         "salesTax": 0,
         "amount": 3120,
         "signedAmount": 3120,
-        "incomplete": null
+        "incomplete": null,
+        "takeoffLines": []
       },
       {
         "number": 2,
@@ -117,7 +120,8 @@
         "salesTax": 0,
         "amount": 1870,
         "signedAmount": -1870,
-        "incomplete": null
+        "incomplete": null,
+        "takeoffLines": []
       },
       {
         "number": 3,
@@ -136,7 +140,8 @@
         "salesTax": 0,
         "amount": 500,
         "signedAmount": -500,
-        "incomplete": null
+        "incomplete": null,
+        "takeoffLines": []
       }
     ],
     "scopeOfWork": "FURNISH AND INSTALL STD CLASS C MARLITE S100 S2S SMOOTH WHITE FRP WITH PVC TRIM AT ALL EDGES AND SEAMS IN BOH",
@@ -461,7 +466,8 @@
         "Sonoma",
         "Windsor"
       ],
-      "priceList": null
+      "priceList": null,
+      "subjectQty": {}
     }
   }
 }

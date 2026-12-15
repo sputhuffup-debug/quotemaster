@@ -287,6 +287,31 @@
             "null"
           ]
         },
+        "qtySource": {
+          "oneOf": [
+            {
+              "enum": [
+                "auto",
+                "wasteSqFt",
+                "sqFt",
+                "calc",
+                "measurement",
+                "count"
+              ],
+              "description": "CSV column the quantity came from (Pricing tab, per Bluebeam subject). auto = by row unit and the SF quantity setting."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wastePct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Extra waste % added on top of the column, included in takeoffQty."
+        },
         "qty": {
           "type": "number"
         },
@@ -528,6 +553,31 @@
                   "number",
                   "null"
                 ]
+              },
+              "qtySource": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "auto",
+                      "wasteSqFt",
+                      "sqFt",
+                      "calc",
+                      "measurement",
+                      "count"
+                    ],
+                    "description": "CSV column the quantity came from (Pricing tab, per Bluebeam subject). auto = by row unit and the SF quantity setting."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "wastePct": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Extra waste % added on top of the column, included in takeoffQty."
               },
               "qty": {
                 "type": "number"
@@ -1168,6 +1218,32 @@
           "type": "object",
           "additionalProperties": {
             "type": "boolean"
+          }
+        },
+        "subjectQty": {
+          "type": "object",
+          "description": "Bluebeam subject -> which CSV column its quantity comes from, plus extra waste %.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "enum": [
+                  "auto",
+                  "wasteSqFt",
+                  "sqFt",
+                  "calc",
+                  "measurement",
+                  "count"
+                ],
+                "description": "CSV column the quantity came from (Pricing tab, per Bluebeam subject). auto = by row unit and the SF quantity setting."
+              },
+              "wastePct": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            }
           }
         }
       }

@@ -75,6 +75,7 @@
     out.catalog = (out.catalog || []).map(global.Pricing.normalizeCatalogItem);
     if (!Array.isArray(out.terms.notes)) out.terms.notes = String(out.terms.notes || '').split(/\r?\n/).filter(Boolean);
     if (!isPlainObject(out.subjectMap)) out.subjectMap = {};
+    if (!isPlainObject(out.subjectQty)) out.subjectQty = {};
     return out;
   }
 
