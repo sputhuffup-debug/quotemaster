@@ -175,6 +175,39 @@
   }
 
   /*
+   * Which CSV column a Bluebeam subject's quantity comes from (Pricing tab, per subject; rates.subjectQty):
+   *   auto        as before: the row's unit (Count -> EA, "LF" height -> LF, else the item's) and, for sf,
+   *               the "SF quantity from" setting
+   *   wasteSqFt   Waste Sq FT. column (sf)      sqFt   SQ. FT column (sf)      calc   Measurement × Install Height (sf)
+   *   measurement Measurement: length (lf), or the number counted for Count markups (ea)
+   *   count       one per markup, or the number counted for Count markups (ea)
+   * wastePct is added on top of whichever column is used.
+   */
+  var QTY_SOURCES = {
+    auto: 'Auto', wasteSqFt: 'Waste Sq FT.', sqFt: 'SQ. FT', calc: 'Length × height',
+    measurement: 'Measurement (LF)', count: 'Count (EA)'
+  };
+
+  function subjectQtySetting(subject, rates) {
+    var q = ((rates && rates.subjectQty) || {})[subject] || {};
+    return { source: QTY_SOURCES[q.source] && q.source !== 'auto' ? q.source : 'auto', wastePct: num(q.wastePct, 0) };
+  }
+
+  function isCountRow(row) { return /\bcount\b/i.test(row.measurementUnit || ''); }
+
+  /** Quantity of a row from an explicitly chosen column; qty null = that column is empty on this row. */
+  function explicitRowQuantity(row, source) {
+    switch (source) {
+      case 'wasteSqFt': return { qty: row.wasteSqFt, unit: 'sf', basis: 'wasteSqFt' };
+      case 'sqFt': return { qty: row.sqFt, unit: 'sf', basis: 'sqFt' };
+      case 'calc': return { qty: row.measurement !== null && row.installHeight !== null ? row.measurement * row.installHeight : null, unit: 'sf', basis: 'calc' };
+      case 'measurement': return { qty: row.measurement, unit: isCountRow(row) ? 'ea' : 'lf', basis: 'measurement' };
+      case 'count': return { qty: isCountRow(row) && row.measurement !== null ? row.measurement : 1, unit: 'ea', basis: 'count' };
+    }
+    return { qty: null, unit: 'sf', basis: 'missing' };
+  }
+
+  /*
    * Scope-of-work label, as on the Excel sheet:
    *   (6) AREAS @ 10' AFF      (7) AREAS @ 10' AFF o/ CMU      (4) SOFFITS @ 2'      (3) ROOMS @ 8' AFF
    * Overhead nouns (soffits, ceilings) give a depth, not a height above the floor, so they get no "AFF".
@@ -230,6 +263,7 @@
       quantity: quote.rates.quantity || {},
       subjectMap: quote.rates.subjectMap || {},
       altSubjects: quote.rates.altSubjects || {},
+      subjectQty: quote.rates.subjectQty || {},
       // "manual": material $ and units/day are typed in on each quote (blank until entered).
       // "catalog": they default to the catalog item's rates.
       rateEntry: quote.rates.rateEntry === 'catalog' ? 'catalog' : 'manual'
@@ -289,21 +323,35 @@
         return;
       }
       var item = res.item;
-      var unit = rowUnit(row, item);
-      var q = rowQuantity(row, unit, rates.quantity);
-      if (q.qty === null) {
-        warnings.push({ level: 'warn', code: 'blankqty', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ', page ' + (row.page || '?') + ') has no usable quantity and was not priced.' });
-        return;
+      var sq = subjectQtySetting(row.baseSubject, rates);
+      var unit, q;
+      if (sq.source === 'auto') {
+        unit = rowUnit(row, item);
+        q = rowQuantity(row, unit, rates.quantity);
+        if (q.qty === null) {
+          warnings.push({ level: 'warn', code: 'blankqty', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ', page ' + (row.page || '?') + ') has no usable quantity and was not priced.' });
+          return;
+        }
+        if (q.fallback) {
+          warnings.push({ level: 'info', code: 'fallback', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ') has no ' + (rates.quantity.source === 'sqFt' ? 'SQ. FT' : 'Waste Sq FT.') + ' value; used ' + q.basis + ' instead.' });
+        }
+      } else {
+        q = explicitRowQuantity(row, sq.source);
+        unit = q.unit;
+        if (q.qty === null) {   // keep the line (at 0) so the column can be changed back
+          warnings.push({ level: 'warn', code: 'blankqty', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ', page ' + (row.page || '?') + ') has no ' + QTY_SOURCES[sq.source] + ' value; counted as 0.' });
+          q.qty = 0;
+        }
       }
-      if (q.fallback) {
-        warnings.push({ level: 'info', code: 'fallback', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ') has no ' + (rates.quantity.source === 'sqFt' ? 'SQ. FT' : 'Waste Sq FT.') + ' value; used ' + q.basis + ' instead.' });
-      }
-      if (unit === 'sf' && row.installHeight === null) {
+      if (row.installHeight === null && ((sq.source === 'auto' && unit === 'sf') || sq.source === 'calc')) {
         warnings.push({ level: 'warn', code: 'noheight', rowId: row.id, message: 'Row ' + row.line + ' (' + row.subject + ') has no Install Height.' });
       }
       var g = groupFor(item, unit, row.baseSubject, row.installHeight, row.room || row.space);
+      g.qtySource = sq.source;
+      g.wastePct = sq.wastePct;
       g.rowIds.push(row.id);
-      g.rawQty += q.qty;
+      g.rawBase = (g.rawBase || 0) + q.qty;                            // before the subject's waste %
+      g.rawQty += sq.wastePct ? q.qty * (1 + sq.wastePct / 100) : q.qty;
       g.hasQty = true;
       var roomName = row.room || row.space;
       if (roomName && g.rooms.indexOf(roomName) === -1) g.rooms.push(roomName);
@@ -370,7 +418,10 @@
         rooms: g.rooms,
         room: g.room,
         excluded: !!ov.excluded,
-        isAlternate: !!g.isAlternate
+        isAlternate: !!g.isAlternate,
+        qtySource: g.manual ? null : (g.qtySource || 'auto'),
+        wastePct: g.manual ? 0 : (g.wastePct || 0),
+        rawBase: g.manual ? null : (g.rawBase !== undefined ? g.rawBase : g.rawQty)
       };
       line.height = unit === 'sf' ? (ov.height !== undefined && ov.height !== '' ? U.parseFeet(ov.height) : g.height) : null;
       line.rawQty = g.rawQty;
@@ -664,6 +715,9 @@
     cityFromAddress: cityFromAddress,
     laborArea: laborArea,
     rowQuantity: rowQuantity,
+    QTY_SOURCES: QTY_SOURCES,
+    subjectQtySetting: subjectQtySetting,
+    explicitRowQuantity: explicitRowQuantity,
     rowUnit: rowUnit,
     resolveSubject: resolveSubject,
     findCatalogItem: findCatalogItem,

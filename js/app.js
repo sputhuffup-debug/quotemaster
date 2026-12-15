@@ -458,6 +458,15 @@
     var lines = priced.lines;
     var manualRates = q.rates.rateEntry !== 'catalog';
     var anyNonSf = lines.some(function (l) { return l.unit !== 'sf'; });
+    var QF_SHORT = { auto: 'Auto', wasteSqFt: 'Waste Sq Ft', sqFt: 'Sq Ft', calc: 'Length × ht', measurement: 'Length (LF)', count: 'Count (EA)' };
+    function autoBasis(l) {
+      if (l.unit !== 'sf') return l.unit === 'lf' ? 'LF' : 'EA';
+      return { wasteSqFt: 'Waste', sqFt: 'Sq Ft', calc: 'L × H' }[qty.source] || 'Waste';
+    }
+    // "Waste Sq Ft" header only while every line really is the Waste Sq FT. column, untouched.
+    var plainWaste = lines.every(function (l) {
+      return l.manual || (l.unit === 'sf' && !l.wastePct && (l.qtySource === 'auto' ? (qty.source || 'wasteSqFt') === 'wasteSqFt' : l.qtySource === 'wasteSqFt'));
+    });
     function rateInput(l, ov, f, id) {
       var has = ov[f] !== undefined && ov[f] !== '';
       var catVal = (P.findCatalogItem(q.rates.catalog, l.catalogSubject) || {})[f];
@@ -503,6 +512,21 @@
         return numInput(id, has ? ov.rooms : '', attrs + ' placeholder="' + (need ? '#' : '') + '" class="num' + (need ? ' required' : '') + '"' +
           ' title="How many rooms / areas / soffits, for the scope of work: (3) ROOMS @ 8\' AFF"');
       }
+      function qtyFrom(l, i) {
+        if (l.manual) return '';
+        var sq = (q.rates.subjectQty || {})[l.subject] || {};
+        var shared = lines.filter(function (x) { return !x.manual && x.subject === l.subject; }).length > 1;
+        var tip = 'CSV column this quantity comes from, for every ' + l.subject + ' line' + (shared ? ' (all heights)' : '') + '. Remembered for future imports.';
+        var hasW = sq.wastePct !== undefined && sq.wastePct !== '' && sq.wastePct !== null;
+        return '<div class="qty-from">' +
+          '<select id="ln-qf-' + i + '" data-subjq="' + esc(l.subject) + '" data-qf="source" title="' + esc(tip) + '"' + (l.qtySource !== 'auto' ? ' class="overridden"' : '') + '>' +
+            options(Object.keys(QF_SHORT).map(function (k) { return [k, k === 'auto' ? 'Auto: ' + autoBasis(l) : QF_SHORT[k]]; }), l.qtySource) + '</select>' +
+          '<label title="Extra waste added to this column, e.g. for assumption-based quantities">+' +
+            numInput('ln-qw-' + i, hasW ? sq.wastePct : '', ' data-subjq="' + esc(l.subject) + '" data-qf="wastePct" placeholder="0" class="num' + (l.wastePct ? ' overridden' : '') + '" style="width:40px"') +
+          '%</label>' +
+          (l.wastePct ? '<div class="hint">' + esc(U.formatNumber(l.rawBase, 2)) + ' + ' + esc(U.formatNumber(l.wastePct, 2)) + '%</div>' : '') +
+          '</div>';
+      }
       var lineBg = U.tint(l.color);
       return '<tr class="' + (l.excluded ? 'excluded' : '') + '"' + (lineBg ? ' style="background:' + lineBg + '" title="Bluebeam markup colour ' + l.color + '"' : '') + '>' +
         '<td><input type="checkbox" id="ln-x-' + i + '" data-line="' + esc(l.key) + '" data-ov="excluded"' + (l.excluded ? '' : ' checked') + ' title="Include on quote"></td>' +
@@ -519,7 +543,7 @@
           (l.room ? ' <span class="pill">' + esc(l.room) + '</span>' : '') +
           '<div class="hint">' + esc(l.description) + '</div></td>' +
         '<td>' + (l.unit === 'sf' ? ovInput('height', 'ln-h-' + i, null, l.height !== null ? U.formatFeet(l.height) : '?', 'w-xs') : '') + '</td>' +
-        '<td class="num">' + (l.manual ? '—' : U.formatNumber(l.rawQty, 2)) + (anyNonSf ? ' ' + esc(unitTxt) : '') + '</td>' +
+        '<td class="num">' + (l.manual ? '—' : U.formatNumber(l.rawQty, 2)) + (anyNonSf ? ' ' + esc(unitTxt) : '') + qtyFrom(l, i) + '</td>' +
         '<td>' + qtyInput(l, ov, 'ln-q-' + i) + '</td>' +
         '<td class="num">' + (l.linealFt !== null ? U.formatNumber(l.linealFt, l.unit === 'lf' ? 2 : 0) : '') + '</td>' +
         '<td>' + rateInput(l, ov, 'materialRate', 'ln-mr-' + i) + '</td>' +
@@ -540,7 +564,7 @@
     var t = priced.totals;
     var altTable = altBody ? '<h3 style="margin-top:18px">Alternate take-off lines <span class="muted" style="font-weight:400">(not in base bid; priced here, listed under Alternates)</span></h3>' +
       '<div class="table-wrap"><table class="data alt-lines-table"><thead><tr>' +
-      '<th></th><th>Scope of work <span class="hint">(count · type · note)</span></th><th>Item</th><th>Height</th><th class="num">' + (anyNonSf ? 'Takeoff qty' : 'Waste Sq Ft') + '</th><th>' + (anyNonSf ? 'Priced qty' : 'Total SQ') + '</th><th class="num">Lineal ft</th>' +
+      '<th></th><th>Scope of work <span class="hint">(count · type · note)</span></th><th>Item</th><th>Height</th><th class="num">' + (plainWaste ? 'Waste Sq Ft' : 'Takeoff qty') + '</th><th>' + (anyNonSf ? 'Priced qty' : 'Total SQ') + '</th><th class="num">Lineal ft</th>' +
       '<th>' + (anyNonSf ? 'Material $ / unit' : 'Material $ / sf') + '</th><th>' + (anyNonSf ? 'Install units / day' : 'Install sf / day') + '</th><th class="num">Labor days</th><th class="num">Material</th><th class="num">Labor</th><th class="num">Total</th><th></th>' +
       '</tr></thead><tbody>' + altBody + '</tbody></table></div>' : '';
     var catalog = allCatalogItems();
@@ -564,7 +588,7 @@
         messages(warn) +
         empty +
         (lines.length ? '<div class="table-wrap"><table class="data"><thead><tr>' +
-          '<th></th><th>Scope of work <span class="hint">(count · type · note)</span></th><th>Item</th><th>Height</th><th class="num">' + (anyNonSf ? 'Takeoff qty' : 'Waste Sq Ft') + '</th><th>' + (anyNonSf ? 'Priced qty' : 'Total SQ') + '</th><th class="num">Lineal ft</th>' +
+          '<th></th><th>Scope of work <span class="hint">(count · type · note)</span></th><th>Item</th><th>Height</th><th class="num">' + (plainWaste ? 'Waste Sq Ft' : 'Takeoff qty') + '</th><th>' + (anyNonSf ? 'Priced qty' : 'Total SQ') + '</th><th class="num">Lineal ft</th>' +
           '<th>' + (anyNonSf ? 'Material $ / unit' : 'Material $ / sf') + '</th><th>' + (anyNonSf ? 'Install units / day' : 'Install sf / day') + '</th><th class="num">Labor days</th><th class="num">Material</th><th class="num">Labor</th><th class="num">Total</th><th></th>' +
           '</tr></thead><tbody>' + body + '</tbody>' +
           '<tfoot><tr><td></td><td colspan="8">Totals</td><td class="num">' + U.formatNumber(t.laborDays, 3) + '</td>' +
@@ -1024,6 +1048,11 @@
         }
         if (!P.findCatalogItem(q.rates.catalog, r.baseSubject)) ensureQuoteHasItem(r.baseSubject);
         if (!P.findCatalogItem(q.rates.catalog, r.baseSubject)) ensureQuoteHasItem(P.stripAlt(r.baseSubject));   // FRP-alt-8' -> FRP-8'
+        var sq = (state.settings.subjectQty || {})[r.baseSubject];
+        if (sq && (q.rates.subjectQty || {})[r.baseSubject] === undefined) {
+          q.rates.subjectQty = q.rates.subjectQty || {};
+          q.rates.subjectQty[r.baseSubject] = JSON.parse(JSON.stringify(sq));
+        }
         var as = (state.settings.altSubjects || {})[r.baseSubject];
         if (as !== undefined && (q.rates.altSubjects || {})[r.baseSubject] === undefined) {
           q.rates.altSubjects = q.rates.altSubjects || {};
@@ -1151,6 +1180,42 @@
     if (made) toast('Added ' + made + ' alternate' + (made === 1 ? '' : 's') + ' for ' + subject + '. Price it on the Pricing tab.');
   }
 
+  /**
+   * Pricing tab: which CSV column a Bluebeam subject's quantity comes from, and extra waste %
+   * (remembered for future imports). A different unit re-keys the line (FRP-8'| -> FRP-8'|lf):
+   * its typed rates, scope and alternate ticks move with it; a typed quantity (old unit) does not.
+   */
+  function setSubjectQty(subject, field, value) {
+    var q = state.quote;
+    function subjLines() { return state.priced.lines.filter(function (l) { return !l.manual && l.subject === subject; }); }
+    var before = subjLines();
+    q.rates.subjectQty = q.rates.subjectQty || {};
+    var cur = Object.assign({ source: 'auto', wastePct: '' }, q.rates.subjectQty[subject] || {});
+    cur[field] = field === 'wastePct' ? parseNumOrRaw(value) : value;
+    if (cur.source === 'auto' && (cur.wastePct === '' || cur.wastePct === null || cur.wastePct === 0)) delete q.rates.subjectQty[subject];
+    else q.rates.subjectQty[subject] = cur;
+    state.settings.subjectQty = state.settings.subjectQty || {};
+    if (q.rates.subjectQty[subject]) state.settings.subjectQty[subject] = JSON.parse(JSON.stringify(cur));
+    else delete state.settings.subjectQty[subject];
+    S.saveSettings(state.settings);
+    recompute();
+    var after = subjLines();
+    if (before.length === 1 && after.length === 1 && before[0].key !== after[0].key) {
+      var from = before[0].key, to = after[0].key, ovs = q.lineOverrides;
+      if (ovs[from] && !ovs[to]) {
+        ovs[to] = ovs[from];
+        if (before[0].unit !== after[0].unit) delete ovs[to].qty;
+        if (!Object.keys(ovs[to]).length) delete ovs[to];
+      }
+      delete ovs[from];
+      (q.alternates || []).forEach(function (a) {
+        if (a.lineKey === from) a.lineKey = to;
+        if (Array.isArray(a.lineKeys)) a.lineKeys = a.lineKeys.map(function (k) { return k === from ? to : k; });
+      });
+    }
+    changed();
+  }
+
   function setMapping(subject, value) {
     var q = state.quote;
     if (value) {
@@ -1217,6 +1282,7 @@
       return;
     }
     if (t.dataset.map !== undefined) { setMapping(t.dataset.map, t.value); return; }
+    if (t.dataset.subjq !== undefined) { setSubjectQty(t.dataset.subjq, t.dataset.qf, t.value); return; }
     if (t.dataset.altsubj !== undefined) { setAltSubject(t.dataset.altsubj, t.value === 'alt'); return; }
     if (t.dataset.qnum !== undefined) {
       var qn = parseInt(String(t.value).replace(/[^\d]/g, ''), 10);

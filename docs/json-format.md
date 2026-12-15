@@ -116,7 +116,9 @@ for line in s["lines"]:
 | `bluebeamSubject` | string \| null | Bluebeam markup Subject the line came from (`null` for manual lines). |
 | `manual` | boolean | `true` = added by hand on the Pricing tab, not from the takeoff. |
 | `unit` | string | `"sf"`, `"lf"` or `"ea"`. |
-| `takeoffQty` | number \| null | Quantity measured in Bluebeam (sum of the Waste Sq FT column for sf lines). `null` for manual lines. |
+| `takeoffQty` | number \| null | Quantity measured in Bluebeam (by default the sum of the Waste Sq FT column for sf lines), including any extra `wastePct`. `null` for manual lines. |
+| `qtySource` | string \| null | CSV column the quantity came from, chosen per Bluebeam subject on the Pricing tab: `auto` (by the row's unit: Count → EA, "LF" height → LF, else the SF quantity setting), `wasteSqFt`, `sqFt`, `calc` (Measurement × Install Height), `measurement` (length in LF, or the number counted for Count markups), `count` (EA). `null` for manual lines. |
+| `wastePct` | number \| null | Extra waste % added on top of that column (already in `takeoffQty`). `null` for manual lines. |
 | `qty` | number | Quantity priced (Total SQ for sf lines). May have been typed over `takeoffQty`. |
 | `qtyEnteredBelowTakeoff` | boolean | `true` = the priced qty was typed **lower** than the takeoff (flagged in red in the app). |
 | `heightFt` | number \| null | Height in feet (sf lines). |
@@ -155,7 +157,7 @@ for line in s["lines"]:
 | `description` | string \| null | Material description (`line` / `swap`). |
 | `appliesToLines` | string[] | For `swap`: the `key`s of the base lines it changes (one or more). Empty for other kinds. |
 | `appliesToLine` | string \| null | First of `appliesToLines` (kept for readers of earlier version-2 files). |
-| `takeoffLines` | array | For `takeoff`: the alternate take-off lines, with the same fields as `summary.lines[]` (`key`, `scopeOfWork`, `description`, `bluebeamSubject`, `unit`, `takeoffQty`, `qty`, `heightFt`, `linealFt`, `materialRate`, `unitsPerDay`, `laborDays`, `material`, `labor`, `total`, `bluebeamRowIds`). Empty for other kinds. |
+| `takeoffLines` | array | For `takeoff`: the alternate take-off lines, with the same fields as `summary.lines[]` (`key`, `scopeOfWork`, `description`, `bluebeamSubject`, `unit`, `takeoffQty`, `qtySource`, `wastePct`, `qty`, `heightFt`, `linealFt`, `materialRate`, `unitsPerDay`, `laborDays`, `material`, `labor`, `total`, `bluebeamRowIds`). Empty for other kinds. |
 | `items` | array | For `line`: each added item `{ catalogItem, description, unit, qty, heightFt, linealFt, materialRate, unitsPerDay, laborDays, material, labor }`. Empty for other kinds. |
 | `unit`, `qty` | string \| null, number \| null | Total quantity of the added items, or of the swapped lines (`null` when the units differ). |
 | `material`, `labor` | number | `line`: the added material / labor (all items). `swap`: the **difference** from the base lines, summed (negative = saving). `lump`: `0`. |
@@ -243,6 +245,7 @@ All optional. An absent key means automatic.
 | `labor` | `hourlyRate` (Local), `bayAreaHourlyRate`, `hoursPerDay`, `dailyAdder` (per diem + vehicle $/day), `dayRounding` (`none` / `half` / `whole`). |
 | `quantity` | `source` (`wasteSqFt` / `sqFt` / `calc`), `roundTo` (0 = none), `wastePct`. |
 | `subjectMap` | Bluebeam subject → catalog subject (`"__ignore__"` = leave off the quote). |
+| `subjectQty` | Bluebeam subject → `{ source, wastePct }`: which CSV column its quantity comes from (`auto` / `wasteSqFt` / `sqFt` / `calc` / `measurement` / `count`) and extra waste %. No entry = `auto`, no extra waste. |
 | `altSubjects` | Bluebeam subject → `true` (goes into the alternates, not the base bid) / `false`. Without an entry, a subject with "alt" as its own word or segment (`FRP-alt-8'`) is an alternate. |
 | `rateEntry` | `"manual"` (material $ and units/day typed per line) or `"catalog"` (pre-filled from the catalog). |
 | `bayAreaCities` | Cities that get the Bay Area rate. |

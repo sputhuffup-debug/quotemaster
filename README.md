@@ -186,6 +186,14 @@ Labor days are **not** rounded in the current sheet (6.875 days). Make rounding 
   - A subject with both wall and LF/EA rows splits into separate lines (walls first).
   - EA lines get the scope label "(8) EA". LF/EA lines have no height or "AFF". **New catalog item…** on the Import tab picks EA/LF for such subjects.
   - Catalog `ea` items without Count markups count 1 per markup.
+- **Quantity column per item (Pricing tab, "Qty from" under the takeoff qty):** LF and Count markups still carry SQ. FT and Waste Sq FT. values in the CSV, so each Bluebeam subject can pick which column it is priced from:
+  - **Auto** (default): as above (Count → EA, "LF" height → LF, else the SF quantity setting).
+  - **Waste Sq FT.**, **SQ. FT** (as measured, no automatic waste), **Length × height** → sf.
+  - **Measurement (LF)** → LF (the counted number for Count markups, as EA). **Count (EA)** → 1 per markup, or the counted number.
+  - **+ waste %** is added on top of whichever column is used, e.g. +10% on an assumption-based LF run. The line shows "base + %".
+  - Stored per subject in the quote (`rates.subjectQty`) and remembered in Settings for future imports. It applies to every line of that subject (all heights).
+  - A row with nothing in the chosen column counts as 0, with a warning, and the line stays so the column can be changed back.
+  - When the choice changes the unit, the line's typed rates, scope and alternate ticks carry over; a typed Total SQ (old unit) is cleared. Check the $/unit and units/day.
 - **Manual rate entry (`rateEntry: "manual"`, the default):** material $ per unit and install units per day are typed in on each line of each quote. This stays until material costs can come from a database.
   - Until both values are entered, the line is flagged and the total is understated.
   - The Pricing tab shows red fields and an "incomplete" badge, the Quote tab shows a warning, printing asks for confirmation, and the internal take-off prints an INCOMPLETE banner.
