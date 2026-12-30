@@ -39,7 +39,7 @@ These use the Mel's Drive In sample takeoff (`test/fixtures/mels-drive-in.csv`) 
 
 ![Import tab](docs/screenshots/1-import.png)
 
-**2. Pricing:** scope of work (count, type, note), material $/sf and install sf/day are typed in per line. Labor comes from sf ÷ sf/day × $1,584/day.
+**2. Pricing:** scope of work (count, type, note), material $/sf and install sf/day are typed in per line. Labor comes from sf ÷ sf/day × $1,584/day (per diem + vehicle can be left out per job). *Qty from* picks the CSV column for each item; *Add as* adds a hand-entered line to the base bid or as an alternate.
 
 ![Pricing tab](docs/screenshots/2-pricing.png)
 
@@ -47,7 +47,7 @@ These use the Mel's Drive In sample takeoff (`test/fixtures/mels-drive-in.csv`) 
 
 ![Quote tab](docs/screenshots/3-quote.png)
 
-**4. Print layouts:** the GC proposal (left) and the internal take-off (right), which shows the material/labor split and rates. The take-off detail follows on its own page.
+**4. Print layouts:** the GC proposal (left) and the internal take-off (right), which shows the material/labor split, rates and per diem. The take-off detail follows on its own page.
 
 <table>
   <tr>
@@ -59,6 +59,15 @@ These use the Mel's Drive In sample takeoff (`test/fixtures/mels-drive-in.csv`) 
 **5. Material price list:** importing an Excel price list shows every change for review before it is applied.
 
 ![Price list import review](docs/screenshots/6-price-list-import.png)
+
+**6. Change order request:** the same lines priced as cost + markup, every cost broken out (left). On the Quote tab, the real material cost, hours, hourly rate and OHP % can be typed in (right).
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/7-change-order.png" alt="Change order request"></td>
+    <td width="50%"><img src="docs/screenshots/8-change-order-pricing.png" alt="Change order pricing on the Quote tab"></td>
+  </tr>
+</table>
 
 ---
 
