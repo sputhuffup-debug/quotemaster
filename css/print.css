@@ -54,6 +54,17 @@
 
 /* Alternates under the base bid total */
 .doc-alts { margin-top: 16px; break-inside: avoid; }
+/* Change order request: every cost broken out (base + tax = sub-total + OHP = total) */
+.doc .doc-muted { color: #666; }
+.doc-co { margin-top: 10px; }
+.doc-co td { white-space: nowrap; }
+.doc-co td:first-child { white-space: normal; }
+.doc-co tbody.doc-co-line { break-inside: avoid; }
+.doc-co tr.doc-co-head td { font-weight: 600; border-bottom: 0; padding-top: 10px; white-space: normal; }
+.doc-co tr.doc-co-head .doc-scope-label { font-weight: 700; }
+.doc-co tr.doc-co-sum td { border-bottom: 1.5px solid #999; text-align: right; font-size: 8.5pt; }
+.doc-co-items { margin: 8px 0 0; padding-left: 18px; }
+.doc-co-items li { margin: 2px 0; }
 .doc-alts .doc-label .doc-section { text-decoration: underline; text-underline-offset: 2px; }
 .doc-alt-table td { vertical-align: top; }
 .doc-alt-name { white-space: nowrap; font-weight: 700; }

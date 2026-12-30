@@ -64,6 +64,12 @@
     return (qs.prefix || '') + (qs.includeYear !== false ? yy + '-' : '') + num;
   }
 
+  function newChangeOrder(settings) {
+    var d = settings.changeOrder || {};
+    return { ohpPct: d.ohpPct !== undefined && d.ohpPct !== '' ? d.ohpPct : 15, taxPct: '', hourlyRate: '',
+      layout: d.layout === 'combined' ? 'combined' : 'lines', lines: {} };
+  }
+
   function newQuote(settings) {
     return {
       number: formatQuoteNumber(settings, U.toISODate(new Date())),
@@ -79,6 +85,8 @@
       internal: clone(settings.internal || { showCalc: false }),
       groupByRoom: false,
       laborZone: 'auto',     // union rate: "auto" (from the project city) | "local" | "bay"
+      includePerDiem: true,  // per diem + vehicle $/day charged on this job (internal take-off shows it; GC never does)
+      changeOrder: newChangeOrder(settings),   // change order request pricing (see Pricing.changeOrder)
       source: null,          // { fileName, importedAt, headers, rows, subtotals, warnings }
       excludedRows: {},
       manualLines: [],
@@ -98,6 +106,9 @@
     out.project = Object.assign({ name: '', address: '' }, out.project || {});
     out.proposal = Object.assign({ showSplit: false, lumpSum: false, showUnitQty: true }, out.proposal || {});
     out.internal = Object.assign({ showCalc: false }, out.internal || {});
+    out.includePerDiem = out.includePerDiem !== false;
+    out.changeOrder = Object.assign(newChangeOrder(settings), out.changeOrder || {});
+    if (!out.changeOrder.lines || typeof out.changeOrder.lines !== 'object') out.changeOrder.lines = {};
     out.excludedRows = out.excludedRows || {};
     out.manualLines = out.manualLines || [];
     out.alternates = (Array.isArray(out.alternates) ? out.alternates : []).map(function (a) {
@@ -231,6 +242,7 @@
         hourlyRate: priced.hourlyRate,
         hoursPerDay: U.parseNumber(lab.hoursPerDay),
         perDiemVehiclePerDay: U.parseNumber(lab.dailyAdder),
+        perDiemIncluded: priced.perDiemIncluded !== false,
         dayRate: round2(priced.dayRate)
       },
       lines: priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; }).map(function (l) {
@@ -266,6 +278,7 @@
         material: t.material,
         labor: t.labor,
         laborDays: round2(t.laborDays),
+        perDiem: t.perDiem,
         subtotal: t.subtotal,
         salesTaxPct: t.taxPct,
         salesTax: t.tax,
@@ -302,6 +315,21 @@
           incomplete: a.missing.length ? a.missing.slice() : null
         };
       }),
+      changeOrder: (function () {
+        var co = global.Pricing.changeOrder(quote, priced);
+        function costs(x) {
+          return { materialBase: x.materialBase, tax: x.tax, materialSubtotal: x.materialSub, materialOhp: x.materialOhp, materialTotal: x.materialTotal,
+            hours: round2(x.hours), hourlyRate: x.rate, billedHourlyRate: x.billedRate, wages: x.wages, perDiem: x.perDiem,
+            laborSubtotal: x.laborSub, laborOhp: x.laborOhp, laborTotal: x.laborTotal, total: x.total };
+        }
+        return {
+          layout: co.layout, ohpPct: co.ohpPct, taxPct: co.taxPct, hourlyRate: co.hourlyRate,
+          lines: co.lines.map(function (x) { return Object.assign({ key: x.key, scopeOfWork: x.line.scopeLabel, description: x.line.description }, costs(x)); }),
+          combined: costs(co.combined),
+          totals: co.totals,
+          incomplete: co.missing.length ? co.missing.slice() : null
+        };
+      })(),
       scopeOfWork: scopeText(quote, priced),
       notes: notesList(quote),
       addendaReviewed: addendaText(quote) || null,
@@ -398,7 +426,7 @@
           '<table class="doc-meta">' +
             '<tr><th>Date</th><td>' + esc(U.formatDateShort(quote.date)) + '</td></tr>' +
             '<tr><th>Quote #</th><td>' + esc(quote.number) + '</td></tr>' +
-            (exp && title !== 'OFFICIAL MATERIAL TAKE-OFF' ? '<tr><th>Valid until</th><td>' + esc(U.formatDateShort(exp)) + '</td></tr>' : '') +
+            (exp && title === 'PROPOSAL' ? '<tr><th>Valid until</th><td>' + esc(U.formatDateShort(exp)) + '</td></tr>' : '') +
           '</table>' +
         '</div>' +
       '</header>' +
@@ -449,7 +477,13 @@
     var totalsRows = '';
     if (opts.split) {
       totalsRows += '<tr><th>Material</th><td>' + U.formatMoney(t.material) + '</td></tr>';
-      totalsRows += '<tr><th>Labor</th><td>' + U.formatMoney(t.labor) + '</td></tr>';
+      if (opts.internal && priced.perDiemIncluded !== false && t.perDiem) {   // internal only: per diem broken out
+        totalsRows += '<tr><th>Labor (wages)</th><td>' + U.formatMoney(t.wages) + '</td></tr>';
+        totalsRows += '<tr><th>Per diem &amp; vehicle (' + U.formatNumber(t.laborDays, 3) + ' days &times; ' + U.formatMoney(priced.perDiemPerDay) + ')</th><td>' + U.formatMoney(t.perDiem) + '</td></tr>';
+      } else {
+        totalsRows += '<tr><th>Labor</th><td>' + U.formatMoney(t.labor) + '</td></tr>';
+      }
+      if (opts.internal && priced.perDiemIncluded === false) totalsRows += '<tr class="doc-muted"><th>Per diem &amp; vehicle</th><td>not included</td></tr>';
     }
     if (t.tax) {
       if (!opts.split) totalsRows += '<tr><th>Subtotal</th><td>' + U.formatMoney(t.subtotal) + '</td></tr>';
@@ -610,7 +644,9 @@
     var ar = priced.laborArea || { zone: 'local' };
     var rateLine = 'Labor cost/day: ' + (ar.zone === 'bay' ? 'Bay Area' : 'Local') + ' rate' + (ar.city ? ' (' + esc(ar.city) + ')' : '') + ' ' +
       (priced.hourlyRate === null || priced.hourlyRate === undefined ? '<strong>not set</strong>' : U.formatMoney(priced.hourlyRate)) + '/hr &times; ' + U.formatNumber(+lab.hoursPerDay, 2) + ' hrs + ' +
-      U.formatMoney(lab.dailyAdder) + ' per diem &amp; vehicle = <strong>' + U.formatMoney(priced.dayRate) + '</strong>' +
+      (priced.perDiemIncluded === false
+        ? '<s>' + U.formatMoney(lab.dailyAdder) + '</s> per diem &amp; vehicle <strong>NOT INCLUDED</strong>'
+        : U.formatMoney(lab.dailyAdder) + ' per diem &amp; vehicle') + ' = <strong>' + U.formatMoney(priced.dayRate) + '</strong>' +
       ' &nbsp;|&nbsp; Labor days: ' + U.formatNumber(priced.totals.laborDays, 3) +
       ' (rounding: ' + esc(lab.dayRounding || 'none') + ')' +
       (quote.rates.rateEntry === 'catalog' && quote.rates.priceList
@@ -631,7 +667,7 @@
         '</table>' +
         '<p class="doc-rates">' + rateLine + '</p>' +
         renderScope(quote, priced) +
-        renderFooter(quote, priced, { split: true, lumpSum: false }) +
+        renderFooter(quote, priced, { split: true, lumpSum: false, internal: true }) +
         renderAlternates(quote, priced, { internal: true }) +
         renderTakeoffDetail(quote, priced) +
       '</article>';
@@ -735,13 +771,85 @@
       '</article>';
   }
 
+  /* ---------- change order request ---------- */
+
+  function pct(v) { return U.formatNumber(v, 3) + '%'; }
+
+  /** Material + labor cost rows: base + tax = sub-total + OHP = total. x from Pricing.changeOrder. */
+  function coRows(x, co) {
+    var rate = x.billedRate === null ? '<strong>rate not set</strong>' : U.formatMoney(x.billedRate) + '/hr';
+    return '' +
+      '<tr><td>Material</td><td class="num">' + U.formatMoney(x.materialBase) + '</td>' +
+        '<td class="num">+ ' + pct(co.taxPct) + ' tax ' + U.formatMoney(x.tax) + '</td>' +
+        '<td class="num">' + U.formatMoney(x.materialSub) + '</td>' +
+        '<td class="num">+ ' + pct(co.ohpPct) + ' OHP ' + U.formatMoney(x.materialOhp) + '</td>' +
+        '<td class="num doc-strong">' + U.formatMoney(x.materialTotal) + '</td></tr>' +
+      '<tr><td>Labor</td><td class="num">' + U.formatNumber(x.hours, 2) + ' hrs @ ' + rate + '</td>' +
+        '<td class="num"></td>' +
+        '<td class="num">' + U.formatMoney(x.laborSub) + '</td>' +
+        '<td class="num">+ ' + pct(co.ohpPct) + ' OHP ' + U.formatMoney(x.laborOhp) + '</td>' +
+        '<td class="num doc-strong">' + U.formatMoney(x.laborTotal) + '</td></tr>';
+  }
+
+  function coItem(l) {
+    return '<span class="doc-scope-label">' + scopeLabelHtml(l.scopeLabel) + '</span> &mdash; ' + esc(l.description) +
+      ' <span class="doc-muted">(' + qtyText(l.qty, l.unit) + ')</span>';
+  }
+
+  function renderChangeOrder(quote, priced, settings) {
+    var co = global.Pricing.changeOrder(quote, priced);
+    var c = settings.company || {};
+    var head = '<thead><tr><th>Cost</th><th class="num">Amount</th><th class="num">Tax</th><th class="num">Sub-total</th><th class="num">Overhead &amp; profit</th><th class="num">Total</th></tr></thead>';
+    var table;
+    if (!co.lines.length) {
+      table = '<table class="doc-lines doc-co">' + head + '<tbody><tr><td colspan="6" class="doc-empty">No line items.</td></tr></tbody></table>';
+    } else if (co.layout === 'combined') {
+      table = '<ul class="doc-co-items">' + co.lines.map(function (x) { return '<li>' + coItem(x.line) + '</li>'; }).join('') + '</ul>' +
+        '<table class="doc-lines doc-co">' + head + '<tbody>' + coRows(co.combined, co) + '</tbody></table>';
+    } else {
+      table = '<table class="doc-lines doc-co">' + head + co.lines.map(function (x, i) {
+        return '<tbody class="doc-co-line"><tr class="doc-co-head"><td colspan="6">' + (co.lines.length > 1 ? (i + 1) + '. ' : '') + coItem(x.line) + '</td></tr>' +
+          coRows(x, co) +
+          (co.lines.length > 1 ? '<tr class="doc-co-sum"><td colspan="5">Item ' + (i + 1) + ' total</td><td class="num doc-strong">' + U.formatMoney(x.total) + '</td></tr>' : '') +
+          '</tbody>';
+      }).join('') + '</table>';
+    }
+    var notes = notesList(quote);
+    return '' +
+      '<article class="doc doc-co-doc">' +
+        renderHeader(quote, settings, 'CHANGE ORDER REQUEST') +
+        renderAddenda(quote, false) +
+        renderScope(quote, priced) +
+        (co.missing.length ? '<p class="doc-alert">INCOMPLETE: enter ' + esc(co.missing.join(', ')) + '.</p>' : '') +
+        table +
+        '<section class="doc-foot">' +
+          '<div class="doc-foot-left">' +
+            (notes.length ? '<div class="doc-label doc-section">Notes / exclusions</div><ul class="doc-notes">' +
+              notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
+          '</div>' +
+          '<table class="doc-totals">' +
+            '<tr><th>Material</th><td>' + U.formatMoney(co.totals.material) + '</td></tr>' +
+            '<tr><th>Labor</th><td>' + U.formatMoney(co.totals.labor) + '</td></tr>' +
+            '<tr class="doc-grand"><th>Change order total</th><td>' + U.formatMoney(co.totals.total) + '</td></tr>' +
+          '</table>' +
+        '</section>' +
+        '<section class="doc-sign">' +
+          '<div><div class="doc-sign-line"></div>Approved by (' + (esc(quote.gc.name) || 'General Contractor') + ')</div>' +
+          '<div><div class="doc-sign-line"></div>Date</div>' +
+          '<div><div class="doc-sign-line"></div>' + (esc(c.name) || 'Contractor') + '</div>' +
+        '</section>' +
+      '</article>';
+  }
+
   function render(quote, priced, settings, mode) {
+    if (mode === 'co') return renderChangeOrder(quote, priced, settings);
     return mode === 'proposal' ? renderProposal(quote, priced, settings) : renderInternal(quote, priced, settings);
   }
 
   global.Quote = {
     FILE_KIND: FILE_KIND,
     newQuote: newQuote,
+    newChangeOrder: newChangeOrder,
     normalizeQuote: normalizeQuote,
     ratesFromSettings: ratesFromSettings,
     commitNumber: commitNumber,

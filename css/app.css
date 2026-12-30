@@ -242,3 +242,10 @@ table.data .qty-from select { font-size: 11px; padding: 1px 2px; width: 108px; }
 table.data .qty-from input { font-size: 11px; padding: 1px 3px; }
 .qty-from .hint { flex-basis: 100%; text-align: right; }
 select.overridden { background: #fff7d6; }
+
+/* Quote tab: change order pricing */
+.co-line { border-top: 1px solid var(--border, #ddd); padding: 8px 0; }
+.co-line-head { margin-bottom: 4px; }
+.co-line-inputs { display: flex; flex-wrap: wrap; gap: 8px; }
+.co-line-sum { margin-top: 4px; font-size: 13px; }
+.co-total { border-top: 2px solid var(--border, #ccc); padding-top: 8px; margin-bottom: 6px; }

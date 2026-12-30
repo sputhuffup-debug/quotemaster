@@ -132,12 +132,16 @@
     saveDraft();
   }
 
+  function bySubject(a, b) {
+    return String(a.subject || '').localeCompare(String(b.subject || ''), undefined, { numeric: true, sensitivity: 'base' });
+  }
+
   function allCatalogItems() {
     var out = state.quote.rates.catalog.slice();
     state.settings.catalog.forEach(function (c) {
       if (!P.findCatalogItem(out, c.subject)) out.push(c);
     });
-    return out;
+    return out.sort(bySubject);
   }
 
   /** Make sure the quote's rate snapshot contains a catalog item (copying it from Settings). */
@@ -441,7 +445,9 @@
             (priced.laborArea.zone === 'bay' && U.parseNumber(lab.bayAreaHourlyRate) === null ? ' class="num required"' : ''))) +
           field('Hours / day', numInput('r-hours', lab.hoursPerDay, ' data-q="rates.labor.hoursPerDay"')) +
           field('Per diem + vehicle ($/day)', numInput('r-adder', lab.dailyAdder, ' data-q="rates.labor.dailyAdder"')) +
-          field('Labor cost / day (all-in)', '<input type="text" class="num" readonly tabindex="-1" title="Hourly × hours + per diem & vehicle" value="' + esc(U.formatMoney(priced.dayRate)) + '">') +
+          '<label class="field"><span>Per diem + vehicle on this job</span><span class="check" style="padding:6px 0"><input type="checkbox" id="r-perdiem" data-q="includePerDiem"' + (q.includePerDiem !== false ? ' checked' : '') + '> Include ' + esc(U.formatMoney(U.parseNumber(lab.dailyAdder) || 0)) + '/day</span>' +
+            '<span class="hint">Shown only on the internal take-off; the GC sees it inside labor.</span></label>' +
+          field('Labor cost / day (all-in)', '<input type="text" class="num" readonly tabindex="-1" title="Hourly × hours' + (q.includePerDiem !== false ? ' + per diem & vehicle' : ' (no per diem)') + '" value="' + esc(U.formatMoney(priced.dayRate)) + '">') +
           field('Round labor days', '<select id="r-dayround" data-q="rates.labor.dayRounding">' +
             options([['none', 'No rounding'], ['half', 'Up to ½ day'], ['whole', 'Up to whole day']], lab.dayRounding) + '</select>') +
           field('SF quantity from', '<select id="r-source" data-q="rates.quantity.source">' +
@@ -573,6 +579,7 @@
         field('Add a line', '<select id="add-item">' + options(catalog.map(function (c) { return [c.subject, c.subject + ' — ' + (c.description || '') + ' (' + c.unit + ')']; }), '') + '</select>') +
         field('Quantity', numInput('add-qty', '', ' style="width:110px"')) +
         field('Height (sf items)', textInput('add-height', '', ' style="width:90px" placeholder="8\'"')) +
+        field('Add as', '<select id="add-as">' + options([['base', 'Base bid cost'], ['alt', 'Alternate cost']], state.addAs || 'base') + '</select>') +
         '<button type="button" data-act="add-manual"' + (catalog.length ? '' : ' disabled') + '>Add line</button>' +
         '<span class="hint">For items that are not in the Bluebeam takeoff.</span>' +
       '</div>';
@@ -728,6 +735,53 @@
 
   /* ---------- Quote panel ---------- */
 
+  /** Quote tab, while the change order is previewed: markup %, layout and the real costs per line. */
+  function renderChangeOrderCard() {
+    var q = state.quote;
+    var co = P.changeOrder(q, state.priced);
+    var cs = P.changeOrderSettings(q);
+    function coInput(id, x, f, val, auto, entered, w) {
+      return numInput(id, entered ? cs.lines[x.key][f] : '', ' data-col="' + esc(x.key) + '" data-cf="' + f + '" placeholder="' + esc(auto) + '"' +
+        ' class="num' + (entered ? ' overridden' : '') + '" style="width:' + (w || 84) + 'px" title="Blank = ' + esc(auto) + ' from the Pricing tab"');
+    }
+    var rows = co.lines.map(function (x, i) {
+      var l = x.line;
+      return '<div class="co-line">' +
+        '<div class="co-line-head"><strong>' + esc(l.scopeLabel || l.catalogSubject) + '</strong> <span class="hint">' + esc(l.catalogSubject) + ' · ' +
+          esc(U.formatNumber(l.qty, 2) + ' ' + Q.unitLabel(l.unit).toLowerCase()) + '</span></div>' +
+        '<div class="co-line-inputs">' +
+          '<label class="alt-field"><span>Material $ (before tax)</span>' + coInput('co-m-' + i, x, 'material', x.materialBase, U.formatNumber(x.materialAuto, 2), x.materialEntered, 96) + '</label>' +
+          '<label class="alt-field"><span>Hours</span>' + coInput('co-h-' + i, x, 'hours', x.hours, U.formatNumber(x.hoursAuto, 2), x.hoursEntered, 64) + '</label>' +
+          '<label class="alt-field"><span>$/hr</span>' + coInput('co-r-' + i, x, 'rate', x.rate, x.rateAuto === null ? 'enter' : U.formatNumber(x.rateAuto, 2), x.rateEntered, 70) + '</label>' +
+        '</div>' +
+        '<div class="co-line-sum">Material ' + U.formatMoney(x.materialTotal) + ' · Labor ' + U.formatMoney(x.laborTotal) +
+          (x.perDiem ? ' <span class="hint">(incl. per diem ' + U.formatMoney(x.perDiem) + ' before OHP)</span>' : '') +
+          ' · <strong>' + U.formatMoney(x.total) + '</strong></div>' +
+        '</div>';
+    }).join('');
+    return '' +
+      '<div class="card co-card">' +
+        '<h3>Change order pricing</h3>' +
+        '<p class="hint">The same lines, priced as cost + markup: material + tax = sub-total + OHP; labor hours × $/hr = sub-total + OHP. ' +
+          'Grey numbers come from the Pricing tab; type the real material cost, hours or hourly rate to replace them (only on the change order).</p>' +
+        '<div class="grid">' +
+          field('Overhead & profit (%)', numInput('co-ohp', cs.ohpPct, ' data-q="changeOrder.ohpPct"')) +
+          field('Sales tax on material (%)', numInput('co-tax', cs.taxPct, ' data-q="changeOrder.taxPct" placeholder="' + esc(U.formatNumber(state.priced.totals.taxPct, 3)) + '"' + (String(cs.taxPct).trim() !== '' ? ' class="num overridden"' : ''))) +
+          field('Hourly rate ($/hr)', numInput('co-rate', cs.hourlyRate, ' data-q="changeOrder.hourlyRate" placeholder="' + esc(state.priced.hourlyRate === null ? 'enter' : U.formatNumber(state.priced.hourlyRate, 2)) + '"' + (String(cs.hourlyRate).trim() !== '' ? ' class="num overridden"' : ''))) +
+          field('Layout', '<select id="co-layout" data-q="changeOrder.layout">' + options([['lines', 'Separate pricing per line'], ['combined', 'One combined material + labor']], cs.layout) + '</select>') +
+        '</div>' +
+        (co.perDiemIncluded && co.perDiemPerDay
+          ? '<p class="hint">Per diem + vehicle (' + U.formatMoney(co.perDiemPerDay) + '/day ÷ ' + U.formatNumber(co.hoursPerDay, 2) + ' hrs = ' + U.formatMoney(co.perDiemPerHour) + '/hr) is included: the change order shows it inside the hourly rate' +
+            (co.hourlyRate !== null ? ' (' + U.formatMoney(co.hourlyRate) + ' + ' + U.formatMoney(co.perDiemPerHour) + ' = ' + U.formatMoney(co.hourlyRate + co.perDiemPerHour) + '/hr)' : '') + '. Untick it on the Pricing tab for jobs that don\'t allow it.</p>'
+          : '<p class="hint">Per diem + vehicle is not included on this job.</p>') +
+        (co.missing.length ? messages([{ level: 'warn', message: 'Enter ' + co.missing.join(', ') + '.' }]) : '') +
+        (rows || '<p class="muted">No base-bid lines.</p>') +
+        '<div class="co-total">Change order total' + (cs.layout === 'combined' ? ' <span class="hint">(combined)</span>' : '') + ': Material ' + U.formatMoney(co.totals.material) +
+          ' · Labor ' + U.formatMoney(co.totals.labor) + ' · <strong id="co-total">' + U.formatMoney(co.totals.total) + '</strong></div>' +
+        (Object.keys(cs.lines).length ? '<button type="button" class="small link" data-act="reset-co">Clear typed change order numbers</button>' : '') +
+      '</div>';
+  }
+
   function renderQuotePanel() {
     var q = state.quote;
     var lines = state.priced.lines.filter(function (l) { return !l.excluded; });
@@ -783,6 +837,7 @@
           '<label class="check"><input type="checkbox" id="q-qty" data-q="proposal.showUnitQty"' + (q.proposal.showUnitQty !== false ? ' checked' : '') + '> Show quantities</label>' +
         '</div>' +
       '</div>' +
+      (state.previewMode === 'co' ? renderChangeOrderCard() : '') +
       (lineCards ? '<h3>Line descriptions</h3>' + lineCards : '');
 
     var preview = '' +
@@ -791,8 +846,10 @@
           '<div class="seg" role="group" aria-label="Preview">' +
             '<button type="button" data-act="preview" data-mode="proposal" aria-pressed="' + (state.previewMode === 'proposal') + '">GC proposal</button>' +
             '<button type="button" data-act="preview" data-mode="internal" aria-pressed="' + (state.previewMode === 'internal') + '">Internal take-off</button>' +
+            '<button type="button" data-act="preview" data-mode="co" aria-pressed="' + (state.previewMode === 'co') + '">Change order</button>' +
           '</div>' +
           '<span class="spacer"></span>' +
+          '<button type="button" data-act="print" data-mode="co">Print change order</button>' +
           '<button type="button" data-act="print" data-mode="internal">Print internal</button>' +
           '<button type="button" class="primary" data-act="print" data-mode="proposal">Print proposal</button>' +
         '</div>' +
@@ -883,7 +940,13 @@
     var c = s.company;
     var filt = String(state.catFilter || '').trim().toLowerCase();
     var shown = 0;
-    var cat = s.catalog.map(function (it, i) {
+    // Listed A→Z by subject (numbers in order: FRP-4', FRP-8', FRP-10'); data-cat keeps each item's place in Settings.
+    var cat = s.catalog.map(function (it, i) { return { it: it, i: i }; }).sort(function (a, b) {
+      // A new, still blank item stays at the top so it can be filled in.
+      if (!a.it.subject !== !b.it.subject) return a.it.subject ? 1 : -1;
+      return bySubject(a.it, b.it) || a.i - b.i;
+    }).map(function (e) {
+      var it = e.it, i = e.i;
       if (filt && [it.subject, it.code, it.description].join(' ').toLowerCase().indexOf(filt) === -1) return '';
       shown++;
       return '<tr>' +
@@ -901,7 +964,7 @@
 
     var mapKeys = Object.keys(s.subjectMap).sort();
     var maps = mapKeys.map(function (k, i) {
-      var opts = s.catalog.map(function (it) { return [it.subject, it.subject]; });
+      var opts = s.catalog.slice().sort(bySubject).map(function (it) { return [it.subject, it.subject]; });
       opts.push([P.IGNORE, 'Ignore']);
       if (s.subjectMap[k] !== P.IGNORE && !P.findCatalogItem(s.catalog, s.subjectMap[k])) opts.unshift([s.subjectMap[k], s.subjectMap[k] + ' (missing)']);
       return '<tr><td>' + esc(k) + '</td><td><select id="sm-' + i + '" data-smap="' + esc(k) + '">' + options(opts, s.subjectMap[k]) + '</select></td>' +
@@ -958,6 +1021,7 @@
           field('Bay Area rate ($/hr)', numInput('s-bayhourly', s.labor.bayAreaHourlyRate, ' data-s="labor.bayAreaHourlyRate"')) +
           field('Hours / day', numInput('s-hours', s.labor.hoursPerDay, ' data-s="labor.hoursPerDay"')) +
           field('Per diem + vehicle ($/day)', numInput('s-adder', s.labor.dailyAdder, ' data-s="labor.dailyAdder"')) +
+          field('Change order OHP (%)', numInput('s-ohp', (s.changeOrder || {}).ohpPct, ' data-s="changeOrder.ohpPct" title="Default overhead &amp; profit on new change orders"')) +
           field('Labor cost / day: Local · Bay Area', '<input type="text" class="num" readonly tabindex="-1" id="s-dayrate" title="Hourly × hours + per diem & vehicle" value="' + esc(dayRatesText(s.labor)) + '">') +
           field('Round labor days', '<select id="s-dayround" data-s="labor.dayRounding">' + options([['none', 'No rounding'], ['half', 'Up to ½ day'], ['whole', 'Up to whole day']], s.labor.dayRounding) + '</select>') +
           field('SF quantity from', '<select id="s-source" data-s="quantity.source">' + options([['wasteSqFt', 'Waste Sq FT. column'], ['sqFt', 'SQ. FT column + waste %'], ['calc', 'Length × Install Ht + waste %']], s.quantity.source) + '</select>') +
@@ -1129,12 +1193,16 @@
     if (altMissing) problems.push(altMissing + ' alternate' + (altMissing === 1 ? ' is' : 's are') + ' incomplete.');
     if (missing) problems.push(missing + ' line' + (missing === 1 ? ' is' : 's are') + ' missing material $ or install sf/day, so the total is too low.');
     if (noRooms) problems.push(noRooms + ' line' + (noRooms === 1 ? ' has' : 's have') + ' no count, so the scope of work won\'t say "(X) ROOMS / AREAS".');
+    if (mode === 'co') {
+      var coMissing = P.changeOrder(state.quote, state.priced).missing;
+      if (coMissing.length) problems.push('Change order: enter ' + coMissing.join(', ') + '.');
+    }
     if (problems.length && !global.confirm(problems.join('\n') + '\nPrint anyway?')) return;
     var root = $('#print-root');
     root.innerHTML = Q.render(state.quote, state.priced, state.settings, mode);
     var oldTitle = doc.title;
     // Chrome uses the page title as the default PDF file name.
-    doc.title = S.safeFileName(Q.fileName(state.quote) + (mode === 'proposal' ? ' Proposal' : ' Take-off'));
+    doc.title = S.safeFileName(Q.fileName(state.quote) + ({ proposal: ' Proposal', co: ' Change Order' }[mode] || ' Take-off'));
     var restore = function () { doc.title = oldTitle; global.removeEventListener('afterprint', restore); };
     global.addEventListener('afterprint', restore);
     global.print();
@@ -1263,7 +1331,7 @@
       if (path === 'number') state.quote.numberCommitted = true;
       // An unsaved quote's provisional number follows its date (Q-2026-… vs Q-2027-…).
       if (path === 'date' && !state.quote.numberCommitted) state.quote.number = Q.formatQuoteNumber(state.settings, state.quote.date);
-      changed(full ? 'full' : 'light');
+      changed(full || path.indexOf('changeOrder.') === 0 ? 'full' : 'light');   // the change order card shows totals
       return;
     }
     if (t.dataset.line !== undefined) {
@@ -1282,6 +1350,16 @@
       return;
     }
     if (t.dataset.map !== undefined) { setMapping(t.dataset.map, t.value); return; }
+    if (t.dataset.col !== undefined) {   // change order: real material $, hours or $/hr for a line
+      var cq = state.quote;
+      cq.changeOrder = cq.changeOrder || Q.newChangeOrder(state.settings);
+      cq.changeOrder.lines = cq.changeOrder.lines || {};
+      var co = cq.changeOrder.lines[t.dataset.col] || {};
+      if (String(t.value).trim() === '') delete co[t.dataset.cf]; else co[t.dataset.cf] = t.value;
+      if (Object.keys(co).length) cq.changeOrder.lines[t.dataset.col] = co; else delete cq.changeOrder.lines[t.dataset.col];
+      changed('full');
+      return;
+    }
     if (t.dataset.subjq !== undefined) { setSubjectQty(t.dataset.subjq, t.dataset.qf, t.value); return; }
     if (t.dataset.altsubj !== undefined) { setAltSubject(t.dataset.altsubj, t.value === 'alt'); return; }
     if (t.dataset.qnum !== undefined) {
@@ -1492,7 +1570,14 @@
         if (!subj2) return;
         if (qtyV === null) { toast('Enter a quantity for the new line.', true); $('#add-qty').focus(); return; }
         ensureQuoteHasItem(subj2);
-        q.manualLines.push({ id: 'm' + Date.now().toString(36), catalogSubject: subj2, qty: qtyV, height: $('#add-height').value });
+        var asAlt = $('#add-as').value === 'alt';
+        state.addAs = asAlt ? 'alt' : 'base';
+        q.manualLines.push({ id: 'm' + Date.now().toString(36), catalogSubject: subj2, qty: qtyV, height: $('#add-height').value, isAlternate: asAlt });
+        if (asAlt) {   // its own ADD ALTERNATE, priced on its line like an alternate take-off line
+          recompute();
+          addTakeoffAlternates();
+          toast('Added as an alternate. Enter its rates under "Alternate take-off lines"; it is listed under Alternates.');
+        }
         changed();
         break;
       }
@@ -1507,6 +1592,10 @@
         render();
         break;
       case 'print': printDoc(b.dataset.mode); break;
+      case 'reset-co':
+        if (q.changeOrder) q.changeOrder.lines = {};
+        changed();
+        break;
       case 'add-cat':
         s.catalog.push(P.normalizeCatalogItem({ subject: '', code: '', description: '', scope: '', unit: 'sf', materialRate: 0, unitsPerDay: 0 }));
         settingsChanged('full');

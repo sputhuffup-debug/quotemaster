@@ -79,6 +79,8 @@ window.DEFAULTS = {
   // Internal take-off: per-line calculation rows (takeoff → qty, material ×, labor ÷) are off by default;
   // the labor cost/day summary under the line items covers them.
   internal: { showCalc: false },
+  // Change order requests: overhead & profit % added to material (after tax) and labor; layout "lines" | "combined".
+  changeOrder: { ohpPct: 15, layout: "lines" },
   // Quote numbers: prefix + 2-digit year of the quote date + number, e.g. Q-26-1001 = first quote of 2026.
   // Each year counts from startNumber again (counters: { "2026": next number for 2026, ... }).
   // includeYear: false -> one running counter ("all"), e.g. Q-1001.
