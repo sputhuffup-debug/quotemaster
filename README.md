@@ -21,11 +21,12 @@ To run it, double-click `index.html`. To run the tests, double-click `test/tests
 
 1. **Letterhead:** copy your letterhead image to `img/letterhead.png` (kept out of GitHub). Then open the **Settings** tab: the company details are filled in by default. Add a phone/email if wanted. Check the catalog and labor rates. Click **Export settings** to keep a backup.
 2. **Import** tab: drop the Bluebeam Markups Summary CSV. Check the subtotal check and the subject mapping.
-3. **Pricing** tab: for each line, fill in the scope of work (**count**, **type** such as ROOMS / AREAS / SOFFITS, and an optional **note** such as "o/ CMU"), then the **material $/sf** and the **install sf/day**. These build labels like "(3) ROOMS @ 8' AFF" or "(7) AREAS @ 10' AFF o/ CMU". The **Local / Bay Area** union rate is picked from the project address (Quote tab). Check it under *Labor area*. Set **Per diem + vehicle** to 0 on local jobs. These start blank, and red fields still need a value.
+3. **Pricing** tab: for each line, fill in the scope of work (**count**, **type** such as ROOMS / AREAS / SOFFITS, and an optional **note** such as "o/ CMU"), then the **material $/sf** and the **install sf/day**. These build labels like "(3) ROOMS @ 8' AFF" or "(7) AREAS @ 10' AFF o/ CMU". The **Local / Bay Area** union rate is picked from the project address (Quote tab). Check it under *Labor area*. Untick **Per diem + vehicle on this job** for jobs that can't include it. These start blank, and red fields still need a value.
    - **Total SQ** starts as the Waste Sq Ft from Bluebeam, shown alongside for checking. Type your own number in Total SQ; a value below the takeoff gets a **red border**.
    - **Labor days** can be typed directly for jobs priced by days.
    - Any other rate or quantity can be adjusted for this quote only; changed fields turn yellow.
 4. **Quote** tab: fill in the GC, project, construction type and notes. Then use **Print proposal** or **Print internal**, and choose **Save as PDF**.
+   - For a **change order request**, click **Change order** in the preview, adjust the real material costs, hours, hourly rate and OHP %, and use **Print change order**.
 5. **Save quote** (or Ctrl+S) writes a `.json` file. **Open quote…** re-opens it with its original rates.
 
 You can also drop a `.csv` (import) or `.json` (saved quote or settings export) anywhere on the window.
@@ -210,6 +211,9 @@ Labor days are **not** rounded in the current sheet (6.875 days). Make rounding 
   - The city list starts as the cities of the nine Bay Area counties. Edit it to match the union's wage areas.
   - On the Pricing tab, *Labor area* shows what was picked ("Auto: San Francisco → Bay Area") and can be forced to Local or Bay Area for one quote. The rate in use is marked "✓ used". The Quote tab shows it under the project address.
   - Hours/day and per diem + vehicle are separate settings that don't depend on the area.
+- **Per diem + vehicle (per job):** *Pricing → Rates for this quote → Per diem + vehicle on this job*. Some jobs can include it, others can't.
+  - Included (the default): it is part of the labor cost (day rate = hourly × hours + $/day). The GC proposal never shows it as its own amount.
+  - The **internal take-off** breaks it out: the labor cost/day line, and *Labor (wages)* + *Per diem & vehicle (days × $/day)* in the totals. When unticked it shows "NOT INCLUDED".
   - An area whose rate is blank flags the quote as incomplete.
   - Quotes saved before this change keep the one rate they were priced with. Saved settings holding the old single $148 default become $140 Local / $148 Bay Area; a rate someone set themselves is kept as Local.
 - **Markup colours:** each row is shaded with its Bluebeam markup colour from the `Color` column (e.g. `#FFFF00`), lightened so text stays readable (yellow → light yellow).
@@ -338,6 +342,13 @@ Two print views from the same data:
    - **Page 1:** the M/L split, rates and labor-days summary (the labor cost/day line under the line items), with no per-line calculation rows by default. Turn those on with *Quote tab → Print options → Show calculations under each line* (default in Settings). A Total SQ typed below the takeoff is still flagged on its line.
    - **Take-off detail:** always starts on its own page and runs onto more pages if needed, with the column headings repeated. Each Bluebeam row shows the material description it is priced as, shaded with its markup colour; the Bluebeam subtotal rows stay in CSV order.
 2. **GC proposal**: shows only line descriptions, quantities, and price (or lump sum). Hides the rates.
+3. **Change order request** (*Change order* / *Print change order*): another way of pricing the same base-bid lines, with every cost broken out:
+   - `Material  base $ + (x%) tax = sub-total + (y%) OHP = total`
+   - `Labor     z hrs @ $/hr = sub-total + (y%) OHP = total`
+   - Shown on the Quote tab while the change order is previewed: **Overhead & profit %** (default 15%, set the default in Settings), **sales tax %** and **hourly rate** (blank = the quote's), and **Layout**: *Separate pricing per line* (each change priced on its own, with item totals) or *One combined material + labor* (lines listed, one material row and one labor row).
+   - Per line, the **material $ (before tax)**, **hours** and **$/hr** start from the Pricing tab (material total; labor days × hours/day; the union rate) and can be typed over with the real numbers. These only change the change order, not the proposal.
+   - Per diem, when included, is never shown as its own amount: the change order prints it inside the hourly rate (e.g. $140 + $400 ÷ 8 = $190.00/hr), so hours × rate still adds up.
+   - Ends with Material, Labor and **Change order total**, notes / exclusions and an *Approved by* signature line.
 
 Output = `print.css` + `window.print()` → user picks "Save as PDF". No PDF library needed.
 
@@ -369,6 +380,8 @@ Output = `print.css` + `window.print()` → user picks "Save as PDF". No PDF lib
   - Importing creates one *From take-off* alternate per alternate line, e.g. ADD ALTERNATE #1 = the 4th room. Tick more lines to combine them, or add your own.
   - An untitled one prints its scope of work as the title. The take-off detail page marks alternate rows "(alternate)".
 
+**Adding a line by hand** (Pricing → *Add a line*): choose **Add as: Base bid cost** or **Alternate cost**. An alternate cost line goes into the *Alternate take-off lines* table and gets its own ADD ALTERNATE, the same as an alternate take-off subject.
+
 On the GC proposal the total becomes **Base bid**, followed by an underlined **ALTERNATES (not included in base bid)** section: `ADD ALTERNATE #1 … ADD $3,120.00`, `DEDUCT ALTERNATE #2 … DEDUCT ($1,870.00)`, numbered in one running sequence.
 - The internal take-off adds each alternate's material/labor difference and what was changed.
 - Incomplete alternates are flagged, and printing asks for confirmation.
@@ -379,8 +392,9 @@ On the GC proposal the total becomes **Base bid**, followed by an underlined **A
 
 1. **Import:** drag-drop a CSV, then show the parsed table with subtotal rows greyed out, warnings (unmapped subject, subtotal mismatch, blank quantity), and a mapping dropdown for any unmapped Subject (remembered in settings).
 2. **Pricing:** one editable row per catalog item, with every rate overridable per quote and live totals.
-3. **Quote:** GC / project / address / construction type / notes, then a preview with "Print Internal" and "Print Proposal" buttons.
-4. **Settings:** catalog editor, labor rates, rounding, company info + logo upload (stored as a data URL), terms, next quote number.
+3. **Quote:** GC / project / address / construction type / notes, then a preview (GC proposal / Internal take-off / Change order) with "Print change order", "Print internal" and "Print proposal" buttons.
+4. **Settings → Catalog** is listed A→Z by subject (FRP-4', FRP-8', FRP-10'); a new blank item stays at the top until it has a subject. Item pickers are sorted the same way.
+5. **Settings:** catalog editor, labor rates, rounding, company info + logo upload (stored as a data URL), terms, next quote number.
 
 ---
 

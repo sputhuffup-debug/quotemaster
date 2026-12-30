@@ -102,7 +102,8 @@ for line in s["lines"]:
 | `hourlyRate` | number \| null | $/hr used (`null` = that area's rate was not set). |
 | `hoursPerDay` | number | Hours per crew-day. |
 | `perDiemVehiclePerDay` | number | Per diem + vehicle $ per day. |
-| `dayRate` | number | All-in labor cost per crew-day = `hourlyRate × hoursPerDay + perDiemVehiclePerDay`. |
+| `perDiemIncluded` | boolean | `true` = per diem + vehicle is charged on this job (part of labor; printed only on the internal take-off). |
+| `dayRate` | number | All-in labor cost per crew-day = `hourlyRate × hoursPerDay` + `perDiemVehiclePerDay` when included. |
 
 ### `summary.lines[]`
 
@@ -140,6 +141,7 @@ for line in s["lines"]:
 | `material` | number | Sum of line `material`. |
 | `labor` | number | Sum of line `labor`. |
 | `laborDays` | number | Sum of line `laborDays`. |
+| `perDiem` | number | Per diem + vehicle inside `labor` (`laborDays × perDiemVehiclePerDay`; `0` when not included). |
 | `subtotal` | number | `material + labor`. |
 | `salesTaxPct` | number | Sales tax % on material (usually `0`). |
 | `salesTax` | number | `material × salesTaxPct / 100`. |
@@ -166,6 +168,26 @@ for line in s["lines"]:
 | `signedAmount` | number | `+amount` for ADD, `−amount` for DEDUCT. Base bid + accepted `signedAmount`s = new contract total. |
 | `incomplete` | string[] \| null | What was still missing when saved (e.g. `["quantity"]`), or `null`. |
 
+### `summary.changeOrder`
+
+The base-bid lines priced as a **change order request** (Quote tab → Change order). Every cost is broken out:
+material + tax = sub-total + OHP = total; labor hours × rate = sub-total + OHP = total.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `layout` | string | `"lines"` (each line priced separately) or `"combined"` (one material + one labor row). |
+| `ohpPct` | number | Overhead & profit %, added to material (after tax) and labor. |
+| `taxPct` | number | Sales tax % on material. |
+| `hourlyRate` | number \| null | Default hourly rate (the quote's union rate unless typed for the change order). |
+| `lines[]` | array | One per base-bid line: `key`, `scopeOfWork`, `description` and the cost fields below. |
+| `combined` | object | The cost fields below for all lines together. |
+| `totals` | object | `material`, `labor`, `total` of the layout in use. |
+| `incomplete` | string[] \| null | What was missing (e.g. an hourly rate), or `null`. |
+
+Cost fields: `materialBase`, `tax`, `materialSubtotal`, `materialOhp`, `materialTotal`, `hours`, `hourlyRate`,
+`billedHourlyRate` (printed rate = `hourlyRate` + per diem ÷ hours per day when per diem is included), `wages`
+(`hours × hourlyRate`), `perDiem`, `laborSubtotal` (`hours × billedHourlyRate`), `laborOhp`, `laborTotal`, `total`.
+
 ---
 
 ## 4. `quote` — the editable quote (what the app reads back)
@@ -188,9 +210,11 @@ These are the **inputs**: the Bluebeam rows, typed values and rate snapshot. Val
 | `internal` | object | Internal take-off options: `showCalc` (boolean). |
 | `groupByRoom` | boolean | Split lines by Room/Space. |
 | `laborZone` | string | `"auto"` (from the project city), `"local"` or `"bay"`. |
+| `includePerDiem` | boolean | Charge per diem + vehicle on this job (default `true`). |
+| `changeOrder` | object | Change order pricing: `ohpPct` (default 15), `taxPct` and `hourlyRate` (blank = the quote's), `layout` (`lines` / `combined`), `lines` (`{ "<line key>": { material, hours, rate } }`: real numbers typed for the change order; blank = the Pricing tab's). |
 | `source` | object \| null | The imported Bluebeam CSV (4.1). |
 | `excludedRows` | object | `{ "<row id>": true }` for takeoff rows unticked on the Import tab. |
-| `manualLines` | array | Lines added by hand: `{ id, catalogSubject, qty, height }`. |
+| `manualLines` | array | Lines added by hand: `{ id, catalogSubject, qty, height, isAlternate }`. `isAlternate: true` = added as an alternate cost (not in the base bid). |
 | `lineOverrides` | object | Per-line values typed on the Pricing / Quote tabs, keyed by line `key` (4.2). |
 | `alternates` | array | Alternate inputs (4.3). |
 | `addenda` | array | `{ id, number, date }` (`date` optional, `yyyy-mm-dd`). |
@@ -267,6 +291,7 @@ All optional. An absent key means automatic.
 | `company` | `name`, `address`, `phone`, `email`, `license`, `logoDataUrl` (image data URL or path), `logoLayout` (`banner` / `beside`). |
 | `terms` | `validDays`, `notes[]` (default notes / exclusions), `taxPct`. |
 | `proposal`, `internal` | Default print options (as in the quote). |
+| `changeOrder` | Defaults for new quotes' change orders: `ohpPct` (15), `layout` (`lines`). |
 | `quote` | Numbering: `prefix` (`"Q-"`), `includeYear`, `startNumber` (`1001`), `counters` (`{ "2026": 1002 }`: the next number per year, or `"all"` when the year is off). |
 
 ---

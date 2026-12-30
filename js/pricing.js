@@ -274,7 +274,11 @@
     var area = laborArea(quote);
     var hourly = area.zone === 'bay' ? rates.labor.bayAreaHourlyRate : rates.labor.hourlyRate;
     var hourlyMissing = U.parseNumber(hourly) === null;
-    var dr = dayRate(Object.assign({}, rates.labor, { hourlyRate: hourly }));
+    // Per diem + vehicle ($/day) is charged only on jobs that allow it (quote.includePerDiem, default on).
+    // The GC never sees it as a line: it is part of labor; the internal take-off breaks it out.
+    var perDiemIn = quote.includePerDiem !== false;
+    var perDiemDay = perDiemIn ? num(rates.labor.dailyAdder, 0) : 0;
+    var dr = dayRate(Object.assign({}, rates.labor, { hourlyRate: hourly, dailyAdder: perDiemDay }));
     var warnings = [];
     var groups = {};
     var order = [];
@@ -369,7 +373,8 @@
       var key = 'manual|' + ml.id;
       groups[key] = {
         key: key, item: item, unit: item.unit, height: item.unit === 'sf' ? U.parseFeet(ml.height) : null, room: null,
-        rowIds: [], rooms: [], rawQty: num(ml.qty, 0), hasQty: true, manual: true, manualId: ml.id
+        rowIds: [], rooms: [], rawQty: num(ml.qty, 0), hasQty: true, manual: true, manualId: ml.id,
+        isAlternate: !!ml.isAlternate   // added as an alternate cost: priced, but not in the base bid
       };
       order.push(key);
     });
@@ -485,11 +490,12 @@
       line.laborDays = line.laborDaysOverridden ? daysOv : line.laborDaysAuto;
       line.material = U.roundMoney(line.qty * (line.materialRate || 0));
       line.labor = U.roundMoney(line.laborDays * dr);
+      line.perDiem = U.roundMoney(line.laborDays * perDiemDay);   // part of line.labor
       line.total = U.roundMoney(line.material + line.labor);
       return line;
     });
 
-    var totals = { material: 0, labor: 0, laborDays: 0, subtotal: 0, tax: 0, total: 0, taxPct: num(quote.taxPct, 0), linesMissingRates: 0, linesMissingRooms: 0 };
+    var totals = { material: 0, labor: 0, perDiem: 0, laborDays: 0, subtotal: 0, tax: 0, total: 0, taxPct: num(quote.taxPct, 0), linesMissingRates: 0, linesMissingRooms: 0 };
     lines.forEach(function (l) {
       if (l.excluded) return;
       if (l.isAlternate) {   // priced for the alternates; not in the base bid
@@ -515,10 +521,13 @@
       }
       totals.material += l.material;
       totals.labor += l.labor;
+      totals.perDiem += l.perDiem;
       totals.laborDays += l.laborDays;
     });
     totals.material = U.roundMoney(totals.material);
     totals.labor = U.roundMoney(totals.labor);
+    totals.perDiem = U.roundMoney(totals.perDiem);
+    totals.wages = U.roundMoney(totals.labor - totals.perDiem);
     totals.subtotal = U.roundMoney(totals.material + totals.labor);
     totals.tax = U.roundMoney(totals.material * totals.taxPct / 100);
     totals.total = U.roundMoney(totals.subtotal + totals.tax);
@@ -536,6 +545,8 @@
       lines: lines,
       totals: totals,
       dayRate: dr,
+      perDiemIncluded: perDiemIn,
+      perDiemPerDay: num(rates.labor.dailyAdder, 0),
       laborArea: area,
       hourlyRate: U.parseNumber(hourly),
       unmapped: Object.keys(unmapped).map(function (k) { return unmapped[k]; }),
@@ -702,12 +713,106 @@
     });
   }
 
+  /*
+   * Change order request: the same base lines, priced as cost + markup so each cost can be audited:
+   *   Material  base $ + tax %            = sub-total + OHP % = total
+   *   Labor     hours × $/hr (+ per diem) = sub-total + OHP % = total
+   * Every number defaults from the Pricing tab and can be typed over (quote.changeOrder):
+   *   { ohpPct (default 15), taxPct ('' = the quote's tax), hourlyRate ('' = the quote's union rate),
+   *     layout: 'lines' (material + labor rows per line) | 'combined' (one material + one labor row),
+   *     lines: { <lineKey>: { material, hours, rate } } }
+   * Per diem (when included) is never shown to the GC: the change order shows it inside the hourly rate
+   * (billedRate = rate + per diem / hours per day) so hours × rate still adds up; the internal view breaks it out.
+   */
+  var CO_DEFAULTS = { ohpPct: 15, taxPct: '', hourlyRate: '', layout: 'lines', lines: {} };
+
+  function changeOrderSettings(quote) {
+    var co = Object.assign({}, CO_DEFAULTS, quote.changeOrder || {});
+    co.lines = co.lines || {};
+    co.layout = co.layout === 'combined' ? 'combined' : 'lines';
+    return co;
+  }
+
+  function changeOrder(quote, priced) {
+    var co = changeOrderSettings(quote);
+    function n(v) { return v === undefined || v === null || String(v).trim() === '' ? null : U.parseNumber(v); }
+    var labor = (quote.rates && quote.rates.labor) || {};
+    var hpd = num(labor.hoursPerDay, 0);
+    var ohpPct = n(co.ohpPct) !== null ? n(co.ohpPct) : CO_DEFAULTS.ohpPct;
+    var taxPct = n(co.taxPct) !== null ? n(co.taxPct) : priced.totals.taxPct;
+    var defRate = n(co.hourlyRate) !== null ? n(co.hourlyRate) : priced.hourlyRate;
+    var perDiemDay = priced.perDiemIncluded ? priced.perDiemPerDay : 0;
+    var perDiemHr = hpd > 0 ? perDiemDay / hpd : 0;
+    var missing = [];
+
+    function costs(x) {   // x: { materialBase, hours, rate }
+      x.tax = U.roundMoney(x.materialBase * taxPct / 100);
+      x.materialSub = U.roundMoney(x.materialBase + x.tax);
+      x.materialOhp = U.roundMoney(x.materialSub * ohpPct / 100);
+      x.materialTotal = U.roundMoney(x.materialSub + x.materialOhp);
+      x.billedRate = x.rate === null ? null : U.roundMoney(x.rate + perDiemHr);
+      x.wages = U.roundMoney(x.hours * (x.rate || 0));
+      x.laborSub = U.roundMoney(x.hours * (x.billedRate || 0));
+      x.perDiem = U.roundMoney(x.laborSub - x.wages);
+      x.laborOhp = U.roundMoney(x.laborSub * ohpPct / 100);
+      x.laborTotal = U.roundMoney(x.laborSub + x.laborOhp);
+      x.total = U.roundMoney(x.materialTotal + x.laborTotal);
+      return x;
+    }
+
+    var lines = priced.lines.filter(function (l) { return !l.excluded && !l.isAlternate; }).map(function (l) {
+      var ov = co.lines[l.key] || {};
+      var m = n(ov.material), h = n(ov.hours), r = n(ov.rate);
+      var x = {
+        key: l.key, line: l,
+        materialAuto: l.material, hoursAuto: Math.round(l.laborDays * hpd * 100) / 100, rateAuto: defRate,
+        materialEntered: m !== null, hoursEntered: h !== null, rateEntered: r !== null
+      };
+      x.materialBase = m !== null ? m : x.materialAuto;
+      x.hours = h !== null ? h : x.hoursAuto;
+      x.rate = r !== null ? r : defRate;
+      if (x.hours > 0 && x.rate === null) missing.push('hourly rate (' + (l.scopeLabel || l.catalogSubject) + ')');
+      return costs(x);
+    });
+
+    var sum = { materialBase: 0, hours: 0, wages: 0 };
+    lines.forEach(function (x) { sum.materialBase += x.materialBase; sum.hours += x.hours; sum.wages += x.wages; });
+    var rates = lines.filter(function (x) { return x.hours > 0; }).map(function (x) { return x.rate; });
+    var oneRate = rates.length && rates.every(function (v) { return v === rates[0]; });
+    var combined = {
+      materialBase: U.roundMoney(sum.materialBase),
+      hours: Math.round(sum.hours * 100) / 100,
+      // One rate for all lines: use it. Mixed rates: the average, so hours × rate is still the labor cost.
+      rate: oneRate ? rates[0] : (sum.hours > 0 ? U.roundMoney(sum.wages / sum.hours) : defRate),
+      blendedRate: !oneRate && rates.length > 1
+    };
+    costs(combined);
+    if (!oneRate && rates.length > 1) {   // keep wages exactly the sum of the lines
+      combined.wages = U.roundMoney(sum.wages);
+    }
+    var t = { material: 0, labor: 0, total: 0 };
+    if (co.layout === 'combined') {
+      t = { material: combined.materialTotal, labor: combined.laborTotal, total: combined.total };
+    } else {
+      lines.forEach(function (x) { t.material += x.materialTotal; t.labor += x.laborTotal; });
+      t.material = U.roundMoney(t.material); t.labor = U.roundMoney(t.labor); t.total = U.roundMoney(t.material + t.labor);
+    }
+    return {
+      layout: co.layout, ohpPct: ohpPct, taxPct: taxPct, hourlyRate: defRate, hoursPerDay: hpd,
+      perDiemIncluded: !!priced.perDiemIncluded, perDiemPerDay: perDiemDay, perDiemPerHour: perDiemHr,
+      lines: lines, combined: combined, totals: t, missing: missing
+    };
+  }
+
   global.Pricing = {
     priceAlternates: priceAlternates,
     isAltSubject: isAltSubject,
     stripAlt: stripAlt,
     altItems: altItems,
     altLineKeys: altLineKeys,
+    changeOrder: changeOrder,
+    changeOrderSettings: changeOrderSettings,
+    CO_DEFAULTS: CO_DEFAULTS,
     NOUNS: NOUNS,
     IGNORE: IGNORE,
     price: price,

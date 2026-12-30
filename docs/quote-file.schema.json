@@ -155,6 +155,10 @@
                 "null"
               ]
             },
+            "perDiemIncluded": {
+              "type": "boolean",
+              "description": "Per diem + vehicle charged on this job. When true it is part of labor (the GC never sees it as a line)."
+            },
             "dayRate": {
               "type": [
                 "number",
@@ -186,6 +190,10 @@
             "laborDays": {
               "type": "number"
             },
+            "perDiem": {
+              "$ref": "#/$defs/money",
+              "description": "Per diem + vehicle included in labor (0 when not included)."
+            },
             "subtotal": {
               "$ref": "#/$defs/money"
             },
@@ -205,6 +213,80 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/summaryAlternate"
+          }
+        },
+        "changeOrder": {
+          "type": "object",
+          "description": "The base-bid lines priced as a change order request: material + tax = sub-total + OHP; labor hours × rate = sub-total + OHP.",
+          "properties": {
+            "layout": {
+              "enum": [
+                "lines",
+                "combined"
+              ]
+            },
+            "ohpPct": {
+              "type": "number"
+            },
+            "taxPct": {
+              "type": "number"
+            },
+            "hourlyRate": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/changeOrderCosts"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "scopeOfWork": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "combined": {
+              "$ref": "#/$defs/changeOrderCosts"
+            },
+            "totals": {
+              "type": "object",
+              "properties": {
+                "material": {
+                  "$ref": "#/$defs/money"
+                },
+                "labor": {
+                  "$ref": "#/$defs/money"
+                },
+                "total": {
+                  "$ref": "#/$defs/money"
+                }
+              }
+            },
+            "incomplete": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
           }
         },
         "scopeOfWork": {
@@ -719,6 +801,49 @@
             "bay"
           ]
         },
+        "includePerDiem": {
+          "type": "boolean",
+          "description": "Charge per diem + vehicle on this job (default true)."
+        },
+        "changeOrder": {
+          "type": "object",
+          "description": "Change order request pricing; blank values use the Pricing tab's numbers.",
+          "properties": {
+            "ohpPct": {
+              "$ref": "#/$defs/numberOrText"
+            },
+            "taxPct": {
+              "$ref": "#/$defs/numberOrText"
+            },
+            "hourlyRate": {
+              "$ref": "#/$defs/numberOrText"
+            },
+            "layout": {
+              "enum": [
+                "lines",
+                "combined"
+              ]
+            },
+            "lines": {
+              "type": "object",
+              "description": "Line key -> the real numbers typed for the change order.",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "material": {
+                    "$ref": "#/$defs/numberOrText"
+                  },
+                  "hours": {
+                    "$ref": "#/$defs/numberOrText"
+                  },
+                  "rate": {
+                    "$ref": "#/$defs/numberOrText"
+                  }
+                }
+              }
+            }
+          }
+        },
         "source": {
           "anyOf": [
             {
@@ -755,6 +880,10 @@
               },
               "height": {
                 "type": "string"
+              },
+              "isAlternate": {
+                "type": "boolean",
+                "description": "Added as an alternate cost: priced on its line, not in the base bid."
               }
             }
           }
@@ -1245,6 +1374,96 @@
               }
             }
           }
+        }
+      }
+    },
+    "changeOrderCosts": {
+      "type": "object",
+      "properties": {
+        "materialBase": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tax": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "materialSubtotal": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "materialOhp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "materialTotal": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hours": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hourlyRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "billedHourlyRate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Hourly rate shown on the change order: hourlyRate + per diem ÷ hours per day."
+        },
+        "wages": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "perDiem": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "laborSubtotal": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "laborOhp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "laborTotal": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       }
     }
